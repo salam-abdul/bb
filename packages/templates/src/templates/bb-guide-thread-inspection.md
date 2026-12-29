@@ -68,6 +68,7 @@ Sections:
 
 Inspecting:
 
+  bb thread composer [id]                  Show plan, suggested draft and compaction state (--self, --json)
   bb thread context [id]                   Show recorded context usage and available breakdown (--self, --json)
   bb thread commands [id]                  List the slash commands the thread's agent has advertised (--self, --json)
   bb thread options [id]                   List the session options the agent reports, with current values (--self, --json)
@@ -123,6 +124,21 @@ Inspecting:
   experiment on, `usage.compactionOfferAt` is when the provider's prompt cache
   for this context expires (Claude Code and Pi report cache lifetimes); after
   it, `bb thread tell --compact-first` avoids re-reading the context uncached.
+
+  `bb thread composer --self --json` reads the same head state as
+  `sdk.threads.experimental_headState({ threadId })`. The latest agent plan
+  stays in `pendingTodos` across turns until replaced or cleared. Failed
+  steps show [!] and do not count as done. Agents that never send plan
+  steps have no checklist. For Claude, `draft` comes from
+  `extensionStates["provider-claude-code/suggestion"].text` and `summaryPrepared`
+  indicates a prepared session in `extensionStates["provider-claude-code/summary"]`.
+  These values never submit a message. See `bb guide customization` to opt in.
+
+  With `compactCodexContext` on, Codex reports `usage.compactionOfferAt`
+  from the reading at or above 85% of the context window. The composer
+  compacts before the next ordinary send unless you choose Keep history.
+  CLI and SDK callers explicitly request this with `bb thread tell --compact-first`
+  or `threads.send({ threadId, input, mode: "queue-if-active", compactFirst: true })`.
 
   `thread commands` lists the slash commands advertised for the current
   session; ACP agents and Claude Code report these live, so the list is empty

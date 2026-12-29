@@ -233,6 +233,7 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
     return context.json({
       usage: readThreadContextWindowUsage(deps.db, {
+        providerId: thread.providerId,
         compactionOfferEnabled: isCompactionOfferEnabled(
           deps,
           thread.providerId,

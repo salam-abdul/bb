@@ -1,10 +1,8 @@
 import { jsonObjectSchema, turnScope } from "@bb/domain";
-import type { Thread, ThreadEventPlanStep } from "@bb/domain";
+import type { ThreadEventPlanStep } from "@bb/domain";
 import { describe, expect, it } from "vitest";
 import { extractThreadTimelinePendingTodos } from "../src/todo-snapshot-extraction.js";
 import type { ThreadEventWithMeta } from "../src/build-event-projection.js";
-
-const ACTIVE: Thread["status"] = "active";
 
 function planStepsEvent({
   steps,
@@ -57,8 +55,21 @@ function legacyTodoWriteToolCallEvent(seq: number): ThreadEventWithMeta {
 }
 
 describe("extractThreadTimelinePendingTodos", () => {
+  it("keeps a plan after a turn, but not before a pending thread starts", () => {
+    const events = [
+      planStepsEvent({
+        seq: 1,
+        steps: [{ step: "Run checks", status: "failed" }],
+      }),
+    ];
+    expect(extractThreadTimelinePendingTodos("pending", events)).toBeNull();
+    for (const status of ["idle", "error"] as const)
+      expect(
+        extractThreadTimelinePendingTodos(status, events)?.items[0].status,
+      ).toBe("failed");
+  });
   it("reads the latest planSteps snapshot, mapping step statuses to banner statuses", () => {
-    const result = extractThreadTimelinePendingTodos(ACTIVE, [
+    const result = extractThreadTimelinePendingTodos("active", [
       planStepsEvent({
         seq: 1,
         steps: [{ step: "Older snapshot", status: "active" }],
@@ -82,14 +93,14 @@ describe("extractThreadTimelinePendingTodos", () => {
         { id: "seq:2:0", text: "Read the spec", status: "completed" },
         { id: "seq:2:1", text: "Writing the code", status: "in_progress" },
         { id: "seq:2:2", text: "Run the tests", status: "pending" },
-        { id: "seq:2:3", text: "Flaky step", status: "completed" },
+        { id: "seq:2:3", text: "Flaky step", status: "failed" },
         { id: "seq:2:5", text: "No status", status: "pending" },
       ],
     });
   });
 
   it("picks the newest snapshot by sequence even when the input is unordered", () => {
-    const result = extractThreadTimelinePendingTodos(ACTIVE, [
+    const result = extractThreadTimelinePendingTodos("active", [
       planStepsEvent({ seq: 30, steps: [{ step: "third", status: "active" }] }),
       planStepsEvent({ seq: 10, steps: [{ step: "first", status: "active" }] }),
       planStepsEvent({
@@ -103,7 +114,7 @@ describe("extractThreadTimelinePendingTodos", () => {
 
   it("does not split an astral character at the todo text limit", () => {
     const prefix = "x".repeat(239);
-    const result = extractThreadTimelinePendingTodos(ACTIVE, [
+    const result = extractThreadTimelinePendingTodos("active", [
       planStepsEvent({
         seq: 1,
         steps: [{ step: `${prefix}𠮷tail`, status: "active" }],
@@ -114,7 +125,7 @@ describe("extractThreadTimelinePendingTodos", () => {
 
   it("ignores an opened (pending) snapshot and an empty one clears the banner", () => {
     expect(
-      extractThreadTimelinePendingTodos(ACTIVE, [
+      extractThreadTimelinePendingTodos("active", [
         planStepsEvent({
           seq: 5,
           type: "item/started",
@@ -123,7 +134,7 @@ describe("extractThreadTimelinePendingTodos", () => {
       ]),
     ).toBeNull();
     expect(
-      extractThreadTimelinePendingTodos(ACTIVE, [
+      extractThreadTimelinePendingTodos("active", [
         planStepsEvent({ seq: 6, steps: [{ step: "old", status: "active" }] }),
         planStepsEvent({ seq: 7, steps: [] }),
       ]),
@@ -132,11 +143,11 @@ describe("extractThreadTimelinePendingTodos", () => {
 
   it("does not read a tool call by its name, whatever its arguments carry", () => {
     expect(
-      extractThreadTimelinePendingTodos(ACTIVE, [
+      extractThreadTimelinePendingTodos("active", [
         legacyTodoWriteToolCallEvent(41),
       ]),
     ).toBeNull();
-    const result = extractThreadTimelinePendingTodos(ACTIVE, [
+    const result = extractThreadTimelinePendingTodos("active", [
       planStepsEvent({
         seq: 42,
         steps: [{ step: "planned", status: "active" }],

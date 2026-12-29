@@ -1010,6 +1010,7 @@ function isIPadHardwareEnterCandidate(event: KeyboardEvent): boolean {
 export function PromptBoxInternal({
   id,
   onEscape,
+  suggestedDraft,
   placeholder = "Ask anything. @ to mention files, folders, or sections",
   autoFocus = true,
   destination,
@@ -1031,7 +1032,7 @@ export function PromptBoxInternal({
   voice,
 }: ComposerInput) {
   const compactWhen = compact?.when ?? null;
-  const compactPlaceholder = compact?.placeholder;
+
   const renderer = useComposerRenderer();
   const rendererRef = useRef(renderer);
   rendererRef.current = renderer;
@@ -1071,6 +1072,30 @@ export function PromptBoxInternal({
     projectId: attachmentProjectId,
   } = attachmentConfig;
   const isPointerCoarse = usePointerCoarse();
+  const [dismissedDraft, setDismissedDraft] = useState<string | null>(null);
+  const draftAvailable =
+    suggestedDraft &&
+    suggestedDraft.id !== dismissedDraft &&
+    !isPointerCoarse &&
+    !isSubmitting &&
+    !isRunning &&
+    !renderer.inputLocked &&
+    !value &&
+    !attachments.length &&
+    !pendingUploads?.length &&
+    voice?.state !== "recording" &&
+    voice?.state !== "transcribing";
+  const draftHint = draftAvailable
+    ? `${suggestedDraft.text}   ·   Tab to insert`
+    : undefined;
+  const compactPlaceholder = draftHint ?? compact?.placeholder;
+  if (
+    suggestedDraft &&
+    dismissedDraft !== suggestedDraft.id &&
+    (value || attachments.length || pendingUploads?.length)
+  ) {
+    setDismissedDraft(suggestedDraft.id);
+  }
   const isCompactViewport = useIsCompactViewport();
   const blurOnPointerSubmit =
     surface === "thread" && isCompactViewport && isPointerCoarse;
@@ -1350,9 +1375,8 @@ export function PromptBoxInternal({
       (value.trim().length === 0 &&
         attachments.length === 0 &&
         !pendingUploads?.length));
-  const effectivePlaceholder = showCompactLayout
-    ? compact.placeholder
-    : placeholder;
+  const effectivePlaceholder =
+    draftHint ?? (showCompactLayout ? compact.placeholder : placeholder);
   const composerKey = composer.key;
   const composerInputLocked = renderer.inputLocked;
   const composerLayout = showCompactLayout ? "compact" : "expanded";
@@ -3094,6 +3118,31 @@ export function PromptBoxInternal({
       const hasCollapsedSelection = Boolean(selection?.empty);
       const hasArrowNavigationModifier =
         event.shiftKey || event.altKey || event.metaKey || event.ctrlKey;
+      if (
+        draftAvailable &&
+        suggestedDraft &&
+        !hasArrowNavigationModifier &&
+        !event.repeat &&
+        !event.defaultPrevented &&
+        currentEditor?.isEditable &&
+        currentEditor.isEmpty &&
+        !currentEditor.view.composing &&
+        !composerMenuRef.current &&
+        (event.key === "Tab" ||
+          event.key === "ArrowRight" ||
+          isNonImeKey(event, "Escape"))
+      ) {
+        event.preventDefault();
+        setDismissedDraft(suggestedDraft.id);
+        if (!isNonImeKey(event, "Escape")) {
+          currentEditor.view.dispatch(
+            currentEditor.state.tr
+              .insertText(suggestedDraft.text)
+              .scrollIntoView(),
+          );
+        }
+        return true;
+      }
       const hasCursorAtEnd =
         hasCollapsedSelection &&
         currentEditor !== null &&
@@ -3266,6 +3315,9 @@ export function PromptBoxInternal({
       return true;
     },
     [
+      draftAvailable,
+      setDismissedDraft,
+      suggestedDraft,
       activeHistoryIndex,
       activeSuggestions,
       applyHistoryDraft,

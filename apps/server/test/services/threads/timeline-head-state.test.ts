@@ -1,7 +1,8 @@
 import Database from "better-sqlite3";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   encodeClientTurnRequestIdNumber,
+  THREAD_CONTEXT_CLEAR_OPERATION,
   THREAD_PROVIDER_COMMANDS_STATE_KIND,
   THREAD_SESSION_OPTIONS_STATE_KIND,
   THREAD_SESSION_OPTION_SELECTIONS_STATE_KIND,
@@ -21,6 +22,7 @@ import {
 import { createMigratedConnection } from "@bb/db/testing";
 import type { DbConnection } from "@bb/db";
 import { buildThreadTimelineWithProfile } from "../../../src/services/threads/timeline.js";
+import { preparedClaudeSummary } from "../../../src/services/threads/compaction-offer.js";
 import { readThreadHeadState } from "../../../src/services/threads/thread-head-state.js";
 
 const providerThreadId = "provider-root";
@@ -433,7 +435,7 @@ const headStateOptions = {
 function insertThreadEvent(
   db: DbConnection,
   thread: Thread,
-  type: "client/turn/requested" | "provider/modelFallback",
+  type: "client/turn/requested" | "provider/modelFallback" | "system/operation",
   data: Record<string, unknown>,
 ): void {
   insertEvents(db, noopNotifier, [
@@ -599,7 +601,59 @@ describe("readThreadHeadState", () => {
     db.$client.close();
   });
 
-  it("reports no todos once the thread is no longer active", () => {
+  it("releases a prepared session only after expiry and invalidates it on compaction", () => {
+    const { db, thread } = setup();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const usage = {
+      inputTokens: 220000,
+      outputTokens: 0,
+      cachedInputTokens: 0,
+      reasoningOutputTokens: 0,
+      totalTokens: 220000,
+    };
+    const base = {
+      threadId: thread.id,
+      providerThreadId,
+      scope: turnScope("turn-1"),
+      itemId: null,
+      itemKind: null,
+      parentToolCallId: null,
+    };
+    try {
+      insertEvents(db, noopNotifier, [
+        {
+          ...base,
+          sequence: 1,
+          type: "thread/tokenUsage/updated",
+          data: JSON.stringify({
+            tokenUsage: {
+              total: usage,
+              last: usage,
+              promptCacheTtlMs: 3600000,
+              modelContextWindow: 1000000,
+            },
+          }),
+        },
+      ]);
+      insertExtensionState(db, thread, "provider-claude-code/summary", {
+        session: "prepared",
+      });
+      expect(preparedClaudeSummary(db, thread.id)).toBeNull();
+      clock.mockReturnValue(now + 3600001);
+      expect(preparedClaudeSummary(db, thread.id)).toEqual({
+        session: "prepared",
+      });
+      insertEvents(db, noopNotifier, [
+        { ...base, sequence: 3, type: "thread/compacted", data: "{}" },
+      ]);
+      expect(preparedClaudeSummary(db, thread.id)).toBeNull();
+    } finally {
+      clock.mockRestore();
+      db.$client.close();
+    }
+  });
+  it("keeps the latest plan when the thread becomes idle", () => {
     const { db, thread } = setup();
     seedHeadState(db, thread);
     const headState = readThreadHeadState(
@@ -608,8 +662,20 @@ describe("readThreadHeadState", () => {
       headStateOptions,
     );
 
-    expect(headState.pendingTodos).toBeNull();
+    expect(headState.pendingTodos?.items.map((item) => item.text)).toEqual([
+      "Shipping the thing",
+      "Write the docs",
+    ]);
     expect(headState.providerCommands).not.toBeNull();
+    insertThreadEvent(db, thread, "system/operation", {
+      operation: THREAD_CONTEXT_CLEAR_OPERATION,
+      operationId: "clear",
+      status: "completed",
+      message: "Fresh context",
+    });
+    expect(
+      readThreadHeadState(db, thread, headStateOptions).pendingTodos,
+    ).toBeNull();
     db.$client.close();
   });
 });

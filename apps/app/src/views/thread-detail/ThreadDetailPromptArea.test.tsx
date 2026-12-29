@@ -39,7 +39,7 @@ import {
   usePromptDraftController,
   type PromptDraftController,
 } from "@/hooks/usePromptDraftStorage";
-import { BbHttpError } from "@/lib/sdk";
+import { BbHttpError, sdk } from "@/lib/sdk";
 import type { ExperimentalComposerSelection } from "@get-bb/plugin-sdk";
 import { setComposerTextEffect } from "@/lib/composer-text-effects";
 import {
@@ -123,6 +123,10 @@ function makePendingInteraction(): PendingInteraction {
 }
 
 interface RenderPromptAreaOptions {
+  contextWindowUsage?: ComponentProps<
+    typeof ThreadDetailPromptArea
+  >["contextWindowUsage"];
+  pendingTodos?: ComponentProps<typeof ThreadDetailPromptArea>["pendingTodos"];
   activePromptMode?: ThreadTimelineActivePromptMode | null;
   activeWorkflows?: TimelineWorkflowWorkRow[];
   childThreadsSection?: ComponentProps<
@@ -146,6 +150,8 @@ interface RenderPromptAreaOptions {
 let testQueryClient: QueryClient;
 
 function buildPromptAreaElement({
+  contextWindowUsage,
+  pendingTodos = null,
   activePromptMode = null,
   activeWorkflows = [],
   childThreadsSection = null,
@@ -178,7 +184,8 @@ function buildPromptAreaElement({
         failedTurnNotice={failedTurnNotice}
         pendingInteractions={pendingInteractions}
         queuedMessageCount={queuedMessageCount}
-        pendingTodos={null}
+        pendingTodos={pendingTodos}
+        contextWindowUsage={contextWindowUsage}
         projectId="proj_1"
         contextEnvironmentId={null}
         resolveMentionLink={() => null}
@@ -403,6 +410,14 @@ describe("shared draft submission ownership", () => {
 });
 
 beforeEach(() => {
+  vi.spyOn(
+    sdk.threads.queuedMessages,
+    "experimental_holdForEdit",
+  ).mockResolvedValue({ leaseMs: 120000 });
+  vi.spyOn(
+    sdk.threads.queuedMessages,
+    "experimental_releaseEditHold",
+  ).mockResolvedValue({ ok: true, progress: "complete" });
   const draftListeners = new Set<() => void>();
   mocks.promptDraft.subscribe.mockImplementation((listener: () => void) => {
     draftListeners.add(listener);
@@ -483,6 +498,7 @@ afterEach(() => {
     .querySelectorAll("[data-sent-message-editor-test-host]")
     .forEach((element) => element.remove());
   resetPluginSlotStoreForTest();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -563,6 +579,61 @@ describe("agent session options", () => {
 });
 
 describe("ThreadDetailPromptArea", () => {
+  it("shows the active step and counts failures separately on an idle checklist", () => {
+    renderPromptArea({
+      pendingTodos: {
+        sourceSeq: 1,
+        updatedAt: 1,
+        items: [
+          { id: "a", text: "Reproduce", status: "completed" },
+          { id: "b", text: "Running tests", status: "in_progress" },
+          { id: "c", text: "Publish", status: "failed" },
+        ],
+      },
+    });
+    const toggle = screen.getByRole("button", {
+      name: /1 of 3 items complete · 1 failed · Running tests/,
+    });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(screen.getByText("Publish")).toBeTruthy();
+  });
+
+  it.each([true, false])(
+    "respects the next-send Codex compaction choice (%s)",
+    async (keep) => {
+      mocks.promptDraft.text = "Continue";
+      renderPromptArea({
+        thread: makeThread({
+          providerId: "codex",
+          status: "idle",
+          runtime: { displayStatus: "idle", failure: null },
+        }),
+        contextWindowUsage: {
+          usedTokens: 233000,
+          modelContextWindow: 258400,
+          estimated: false,
+          compactionOfferAt: new Date(0).toISOString(),
+        },
+      });
+      const chip = screen.getByRole("button", {
+        name: "Compact 233k tokens before sending",
+      });
+      expect(chip.textContent).toContain("Codex · 233k / 258k");
+      if (keep) fireEvent.click(chip);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Capture plugin host" }),
+      );
+      await act(async () => {
+        await mocks.composerSubmit?.();
+      });
+      expect(mocks.sendMessageMutateAsync).toHaveBeenCalledTimes(1);
+      expect(mocks.sendMessageMutateAsync.mock.calls[0][0].compactFirst).toBe(
+        keep ? undefined : true,
+      );
+    },
+  );
+
   it("sends plugin data through the send endpoint while Enter queues", async () => {
     mocks.promptDraft.text = "Queue this with data";
     renderPromptArea({

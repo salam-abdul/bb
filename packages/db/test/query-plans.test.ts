@@ -486,9 +486,7 @@ describe("slow query index plans", () => {
     db.$client.close();
   });
 
-  it("finds the occupying threads through the archived/status index", () => {
-    // A dispatch gate calls this on every admission decision, so a plan that
-    // degraded to a table scan would put one on every send in the server.
+  it("uses the archived/status index to avoid a thread scan on every dispatch", () => {
     const { db } = setup();
 
     const captured = captureStatements(db, () => {
@@ -1303,7 +1301,11 @@ describe("slow query index plans", () => {
 
     const captured = captureStatements(db, () => {
       expect(
-        listTodoSnapshotEventRowsForThread(db, { threadId: thread.id }),
+        listTodoSnapshotEventRowsForThread(db, {
+          threadId: thread.id,
+          afterSequence: 10,
+          atOrBeforeSequence: 25,
+        }),
       ).toEqual([]);
     });
     const query = captured.find((entry) => entry.sql.includes("planSteps"));
@@ -1312,10 +1314,12 @@ describe("slow query index plans", () => {
     }
     expect(query.sql).not.toContain("json_extract");
     expect(query.sql).not.toContain("tool_name");
-    expect(query.params).toEqual([thread.id, 1]);
+    expect(query.params).toEqual([thread.id, 10, 25, 1]);
     expect(
       queryPlanDetails({ db, params: query.params, sql: query.sql }),
-    ).toContain("events_plan_steps_thread_sequence_idx");
+    ).toContain(
+      "events_plan_steps_thread_sequence_idx (thread_id=? AND sequence>? AND sequence<?)",
+    );
 
     db.$client.close();
   });

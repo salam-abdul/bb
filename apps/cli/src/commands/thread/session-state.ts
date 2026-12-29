@@ -1,3 +1,4 @@
+import { printPendingTodos } from "./pending-todos.js";
 import { outputJson } from "../../command-result.js";
 import type {
   ProviderCommand,
@@ -123,6 +124,50 @@ export function registerSessionStateCommands(
   parent: Command,
   getUrl: () => string,
 ): void {
+  parent
+    .command("composer [id]")
+    .description(
+      "Read the current checklist, suggested draft and compaction offer",
+    )
+    .option("--self", "Use the current thread")
+    .option("--json", "Print machine-readable JSON output")
+    .action(
+      action(
+        async (id: string | undefined, opts: SessionStateCommandOptions) => {
+          const threadId = requireThreadIdOrSelf(id, opts);
+          const { pendingTodos, contextWindowUsage, extensionStates } =
+            await createCliBbSdk(getUrl()).threads.experimental_headState({
+              threadId,
+            });
+          const suggestion = extensionStates["provider-claude-code/suggestion"];
+          const draft =
+            suggestion &&
+            typeof suggestion === "object" &&
+            !Array.isArray(suggestion) &&
+            typeof suggestion.text === "string"
+              ? suggestion.text
+              : null;
+          const summaryPrepared =
+            !!extensionStates["provider-claude-code/summary"];
+          if (
+            outputJson(opts, {
+              pendingTodos,
+              contextWindowUsage,
+              draft,
+              summaryPrepared,
+            })
+          )
+            return;
+          printPendingTodos(pendingTodos);
+          if (draft) console.log(`Suggested draft: ${draft}`);
+          if (summaryPrepared) console.log("Summary prepared");
+          if (contextWindowUsage?.compactionOfferAt)
+            console.log(
+              `Compact before sending from ${contextWindowUsage.compactionOfferAt}`,
+            );
+        },
+      ),
+    );
   parent
     .command("commands [id]")
     .description("List the slash commands the thread's agent has advertised")

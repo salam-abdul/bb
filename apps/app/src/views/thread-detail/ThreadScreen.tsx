@@ -703,6 +703,7 @@ export function ThreadScreen({
       }
       isPrimaryComposer={presentation.kind === "page"}
       permissionPolicy={composer.permissionPolicy}
+      extensionStates={timeline.extensionStates}
       contextWindowUsage={timeline.contextWindowUsage}
       environmentCheckout={composer.environmentCheckout}
       environmentCompactLabel={chrome?.environmentCompactLabel}

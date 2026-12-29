@@ -19,6 +19,8 @@ export interface CompactBeforeSendOffer {
   compactFirst: boolean;
   onCompactFirstChange: (compactFirst: boolean) => void;
   tokens: number;
+  codexWindow?: number;
+  summaryPrepared?: boolean;
 }
 
 type CompactBeforeSendChoice = "compact" | "keep";
@@ -42,8 +44,15 @@ function CompactBeforeSendToggle({
   compactFirst,
   onCompactFirstChange,
   tokens,
+  codexWindow,
+  summaryPrepared,
 }: CompactBeforeSendOffer) {
   const tokensLabel = formatCompactTokenCount(tokens);
+  const reason = codexWindow
+    ? `Codex · ${tokensLabel} / ${formatCompactTokenCount(codexWindow)}`
+    : summaryPrepared
+      ? `Claude · ${tokensLabel} · Summary prepared`
+      : "Prompt cache expired";
   return (
     <TooltipProvider delayDuration={300}>
       <Tooltip>
@@ -68,12 +77,18 @@ function CompactBeforeSendToggle({
             )}
           >
             <Icon name="CircleArrowShrink" aria-hidden />
-            {compactFirst ? `Compact ${tokensLabel}` : "Keep history"}
+            {compactFirst
+              ? codexWindow
+                ? `${reason} · Compact`
+                : summaryPrepared
+                  ? reason
+                  : `Compact ${tokensLabel}`
+              : "Keep history"}
           </Button>
         </TooltipTrigger>
         <TooltipContent side="top">
           {compactFirst
-            ? `The prompt cache expired. The next send compacts ${tokensLabel} tokens first. Click to keep full history`
+            ? `${reason}. The next send compacts ${tokensLabel} tokens first. Click to keep full history`
             : `The next send keeps all ${tokensLabel} tokens. Click to compact first`}
         </TooltipContent>
       </Tooltip>
@@ -85,11 +100,18 @@ function CompactBeforeSendPicker({
   compactFirst,
   onCompactFirstChange,
   tokens,
+  codexWindow,
+  summaryPrepared,
 }: CompactBeforeSendOffer) {
   const tokensLabel = formatCompactTokenCount(tokens);
+  const reason = codexWindow
+    ? `Codex · ${tokensLabel} / ${formatCompactTokenCount(codexWindow)}`
+    : summaryPrepared
+      ? `Claude · ${tokensLabel} · Summary prepared`
+      : "Prompt cache expired";
   return (
     <OptionPicker<CompactBeforeSendChoice>
-      label="Prompt cache expired"
+      label={reason}
       notice={
         <div className="mx-1 mb-1.5 flex items-start gap-2 rounded-md border border-warning/20 bg-warning/5 px-2.5 py-2 text-xs leading-snug text-warning-text">
           <Icon
@@ -97,7 +119,13 @@ function CompactBeforeSendPicker({
             className="mt-px size-3.5 shrink-0"
             aria-hidden
           />
-          <span>{`This thread sat idle past its prompt cache, so your next message re-processes all ${tokensLabel} tokens, which is slower and costs more.`}</span>
+          <span>
+            {codexWindow
+              ? `${reason}. Codex has reached 85% of its context window. Compact before your next send to make room.`
+              : summaryPrepared
+                ? "The cache expired. The next send checks the prepared summary before using it."
+                : `This thread sat idle past its prompt cache, so your next message re-processes all ${tokensLabel} tokens, which is slower and costs more.`}
+          </span>
         </div>
       }
       value={compactFirst ? "compact" : "keep"}
@@ -125,8 +153,8 @@ function CompactBeforeSendPicker({
           }
           aria-label={
             compactFirst
-              ? `Prompt cache expired: compacting ${tokensLabel} tokens before sending`
-              : `Prompt cache expired: keeping all ${tokensLabel} tokens`
+              ? `${reason}: compacting ${tokensLabel} tokens before sending`
+              : `${reason}: keeping all ${tokensLabel} tokens`
           }
           className={cn(
             COARSE_POINTER_PROMPT_ICON_ACTION_BUTTON_CLASS,

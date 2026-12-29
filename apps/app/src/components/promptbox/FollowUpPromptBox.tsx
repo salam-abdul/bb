@@ -163,6 +163,7 @@ export interface FollowUpComposerProps {
   submitLabel?: string;
   submitIcon?: IconName;
   submitTitle?: string;
+  suggestedDraft?: ComponentProps<typeof ComposerBox>["suggestedDraft"];
   compactPromptPlaceholder: string;
   promptPlaceholder: string;
   canModifierSubmit: boolean;
@@ -780,6 +781,7 @@ function FollowUpPromptBoxWithComposer({
         scrollToBottomOnSubmit={submitMode.kind !== "queue"}
         history={composer.history}
         focusEndKey={focusEndKey}
+        suggestedDraft={composer.suggestedDraft}
         placeholder={composer.promptPlaceholder}
         mentionMenuPlacement="top"
         submission={{

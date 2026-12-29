@@ -201,6 +201,7 @@ interface ThreadDetailPromptAreaProps {
   composerId: string;
   isPrimaryComposer: boolean;
   permissionPolicy: ThreadComposerPermissionPolicy;
+  extensionStates?: ThreadTimelineResponse["extensionStates"];
   contextWindowUsage?: ThreadTimelineResponse["contextWindowUsage"];
   environmentCheckout?: WorkspaceCheckoutDisplay;
   environmentCompactLabel?: string;
@@ -491,6 +492,7 @@ export function ThreadDetailPromptArea({
   composerId,
   isPrimaryComposer,
   permissionPolicy,
+  extensionStates,
   contextWindowUsage,
   environmentCheckout,
   environmentCompactLabel,
@@ -1087,6 +1089,15 @@ export function ThreadDetailPromptArea({
     resolveMentionLink,
   });
   const runtimeDisplayStatus = thread.runtime.displayStatus;
+  const suggestion =
+    runtimeDisplayStatus === "idle" &&
+    thread.providerId === "claude-code" &&
+    !isHandoffSelection
+      ? extensionStates?.["provider-claude-code/suggestion"]
+      : null;
+  const summaryPrepared =
+    thread.providerId === "claude-code" &&
+    !!extensionStates?.["provider-claude-code/summary"];
   const compactionOfferAt = contextWindowUsage?.compactionOfferAt;
   const compactionOfferDue = useTimeHasPassed(
     compactionOfferAt === undefined ? null : Date.parse(compactionOfferAt),
@@ -1095,6 +1106,7 @@ export function ThreadDetailPromptArea({
     null,
   );
   const compactBeforeSendTokens =
+    !isHandoffSelection &&
     compactionOfferDue &&
     contextWindowUsage &&
     canCompactBeforeSend(runtimeDisplayStatus)
@@ -1624,6 +1636,14 @@ export function ThreadDetailPromptArea({
         resetKey: thread.id,
       },
       isFollowUpSubmitting,
+      suggestedDraft:
+        suggestion &&
+        typeof suggestion === "object" &&
+        !Array.isArray(suggestion) &&
+        typeof suggestion.id === "string" &&
+        typeof suggestion.text === "string"
+          ? { id: suggestion.id, text: suggestion.text }
+          : undefined,
       draft: normalPluginComposerHost,
       onModifierSubmit: handleModifierSubmit,
       onSubmit: handleSend,
@@ -1642,6 +1662,7 @@ export function ThreadDetailPromptArea({
       threadRuntimeDisplayStatus: runtimeDisplayStatus,
     }),
     [
+      suggestion,
       canSubmitModifierShortcut,
       compactPromptPlaceholder,
       handleModifierSubmit,
@@ -2502,6 +2523,11 @@ export function ThreadDetailPromptArea({
           : {
               compactFirst,
               tokens: compactBeforeSendTokens,
+              codexWindow:
+                thread.providerId === "codex"
+                  ? contextWindowUsage?.modelContextWindow
+                  : undefined,
+              summaryPrepared,
               onCompactFirstChange: (next) =>
                 setFullHistoryThreadId(next ? null : thread.id),
             }

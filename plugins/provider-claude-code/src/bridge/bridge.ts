@@ -1,6 +1,13 @@
 #!/usr/bin/env node
 
 import { selectedSkillMentions } from "@get-bb/plugin/provider-bridge";
+import { IdleSummary, matchesPreparedSummary } from "./idle-summary.js";
+import {
+  SUGGESTION,
+  SUMMARY,
+  composerStates,
+  type PreparedSummary,
+} from "../composer-states.js";
 import { ClaudeContextUsageCollector } from "./context-usage.js";
 import { readIsolatedClaudeContextUsage } from "./context-usage-probe.js";
 
@@ -278,6 +285,8 @@ interface ClaudeSessionRestart {
 }
 
 interface ThreadSession {
+  idleSummary: IdleSummary;
+  awaitingSuggestion: boolean;
   commandListGeneration: number;
   contextUsageCollector: ClaudeContextUsageCollector;
   session: SdkSession;
@@ -476,6 +485,7 @@ function resolvePendingSessionWork(
   threadSession: ThreadSession,
   message: string,
 ): void {
+  threadSession.idleSummary.cancel();
   threadSession.contextUsageCollector.cancel();
   toolCallTracker.resolvePendingToolCalls(threadSession, message);
   resolvePendingInteractiveRequests(threadSession, message);
@@ -972,7 +982,7 @@ function emitForSession(
   threadId: string,
   method: string,
   params: Record<string, unknown>,
-): void {
+): readonly ThreadDelta[] {
   const deltas = threadSession.translator.translate(
     { jsonrpc: "2.0", method, params },
     { threadId },
@@ -998,6 +1008,50 @@ function emitForSession(
     }
     if (delta.kind === "turn.boundary" || delta.kind === "session.reset") {
       threadSession.recoveryHintRaisedThisTurn = null;
+    }
+  }
+  return deltas;
+}
+
+function onSuccessfulResult(
+  threadSession: ThreadSession,
+  threadId: string,
+  deltas: readonly ThreadDelta[],
+) {
+  if (
+    threadSession.attachment.permissionMode !== "plan" &&
+    deltas.some(
+      (delta) => delta.kind === "turn.boundary" && delta.status === "completed",
+    )
+  ) {
+    const { sessionOptions: options, providerThreadId: source } =
+      threadSession.attachment;
+    threadSession.awaitingSuggestion = options.promptSuggestions === true;
+    const usage = deltas.find((d) => d.kind === "usage");
+    const context = deltas.find((d) => d.kind === "contextWindow");
+    if (
+      source &&
+      usage &&
+      context &&
+      !threadSession.translator.hasLiveTasks(threadId)
+    ) {
+      threadSession.idleSummary.schedule({
+        threadId,
+        source,
+        options,
+        ttl: usage.promptCacheTtlMs,
+        used: context.used,
+        publish: (payload) => {
+          if (
+            !threadSession.closing &&
+            threadSession.attachment.residentSession === threadSession
+          ) {
+            sendThreadDeltas(threadId, [
+              { kind: "extension.state", extensionKind: SUMMARY, payload },
+            ]);
+          }
+        },
+      });
     }
   }
 }
@@ -1142,6 +1196,8 @@ function toSessionConstructionConfig(
       baseInstructions: params.baseInstructions,
       chromeEnabled: params.chromeEnabled,
       disable1MContext: params.disable1MContext,
+      promptSuggestions: params.promptSuggestions,
+      prepareIdleSummary: params.prepareIdleSummary,
       artifactsEnabled: params.artifactsEnabled,
       cwd: params.cwd,
       instructionMode: params.instructionMode,
@@ -1260,6 +1316,8 @@ function createThreadSession(attachment: ThreadAttachment): ThreadSession {
     })),
   );
   const threadSession: ThreadSession = {
+    awaitingSuggestion: false,
+    idleSummary: new IdleSummary(),
     commandListGeneration: 0,
     contextUsageCollector: new ClaudeContextUsageCollector(),
     session,
@@ -1746,11 +1804,42 @@ function createOnSdkMessage(
       threadId: args.threadIdRef.current,
     });
     if (!threadSession) return;
+    if (message.type === "system" && message.subtype === "task_started") {
+      threadSession.idleSummary.cancel();
+    }
+    if (message.type === "prompt_suggestion") {
+      if (
+        !threadSession.awaitingSuggestion ||
+        threadSession.attachment.providerThreadId !== message.session_id
+      )
+        return;
+      const parsed = composerStates.suggestion.state.safeParse({
+        id: message.uuid,
+        text: message.suggestion,
+      });
+      if (
+        parsed.success &&
+        parsed.data &&
+        !/[\u0000-\u001F\u007F]/u.test(parsed.data.text)
+      ) {
+        threadSession.awaitingSuggestion = false;
+        sendThreadDeltas(args.threadIdRef.current, [
+          {
+            kind: "extension.state",
+            extensionKind: SUGGESTION,
+            payload: parsed.data,
+          },
+        ]);
+      }
+      return;
+    }
     if (
       message.type === "assistant" ||
       message.type === "user" ||
       message.type === "stream_event"
     ) {
+      threadSession.idleSummary.cancel();
+      threadSession.awaitingSuggestion = false;
       threadSession.contextUsageCollector.invalidate();
     }
     if (message.type === "system" && message.subtype === "init") {
@@ -1775,10 +1864,22 @@ function createOnSdkMessage(
       };
     }
     trackSdkAssistantPermissionEscalation(threadSession, message);
-    emitForSession(threadSession, args.threadIdRef.current, "sdk/message", {
-      threadId: args.threadIdRef.current,
-      message,
-    });
+    const deltas = emitForSession(
+      threadSession,
+      args.threadIdRef.current,
+      "sdk/message",
+      {
+        threadId: args.threadIdRef.current,
+        message,
+      },
+    );
+    if (
+      message.type === "result" &&
+      message.subtype === "success" &&
+      !message.is_error
+    ) {
+      onSuccessfulResult(threadSession, args.threadIdRef.current, deltas);
+    }
     if (message.type === "system" && message.subtype === "init") {
       announceClaudeMcpSignIns(
         threadSession,
@@ -3034,6 +3135,76 @@ async function toClaudeSessionParams(
   });
 }
 
+async function adoptSummary(
+  previous: ThreadSession,
+  threadId: string,
+  candidate: PreparedSummary,
+  acceptance: CanonicalTurnAcceptance,
+) {
+  const { attachment } = previous;
+  const busy = () =>
+    previous.closing ||
+    previous.streamEnded ||
+    attachment.residentSession !== previous ||
+    attachment.permissionMode === "plan" ||
+    previous.pendingInteractiveRequests.size > 0 ||
+    previous.translator.hasOpenTurn(threadId) ||
+    previous.translator.hasLiveTasks(threadId);
+  if (
+    busy() ||
+    !(await matchesPreparedSummary(
+      candidate,
+      threadId,
+      attachment.providerThreadId,
+      attachment.sessionOptions,
+    ))
+  )
+    return false;
+  const replacement = createThreadSession(attachment);
+  try {
+    replacement.session.start(candidate.session);
+    await replacement.session.waitForInitialization();
+    if (
+      busy() ||
+      attachment.providerThreadId !== candidate.source ||
+      !replacement.session.canPushInput()
+    ) {
+      replacement.session.stop();
+      return false;
+    }
+  } catch {
+    replacement.session.stop();
+    return false;
+  }
+  previous.closing = true;
+  resolvePendingSessionWork(previous, "Claude adopted a prepared summary");
+  emitSessionReplacement({
+    threadId,
+    threadSession: previous,
+    providerThreadId: candidate.session,
+    reason: "Claude adopted a prepared summary",
+  });
+  previous.session.stop();
+  attachment.residentSession = replacement;
+  attachment.providerThreadId = candidate.session;
+  attachment.canResumeProviderSession = true;
+  sendThreadIdentity(threadId, candidate.session);
+  sendSessionReset(threadId, "replaced");
+  sendThreadDeltas(threadId, [
+    { kind: "extension.state", extensionKind: SUGGESTION, payload: null },
+    { kind: "extension.state", extensionKind: SUMMARY, payload: null },
+    { kind: "turn.open" },
+    { kind: "input.accepted", clientRequestId: acceptance.clientRequestId },
+    { kind: "context.compacted" },
+    {
+      kind: "turn.boundary",
+      status: "completed",
+      providerCheckpointId: candidate.summaryTip,
+    },
+  ]);
+  return true;
+}
+
 async function runTurnInput(
   id: string | number,
   params: TurnStartParams | TurnSteerParams,
@@ -3050,6 +3221,21 @@ async function runTurnInput(
   if (attachment) {
     if ("config" in params) {
       applyTurnEnvironment(attachment, params.config);
+    }
+    attachment.residentSession?.idleSummary.cancel();
+    if (attachment.residentSession)
+      attachment.residentSession.awaitingSuggestion = false;
+    for (const key of ["promptSuggestions", "prepareIdleSummary"] as const) {
+      const next = params[key];
+      if (next === undefined || next === attachment.sessionOptions[key])
+        continue;
+      attachment.sessionOptions[key] = next;
+      attachment.sessionConstructionConfig.sessionOptions[key] = next;
+      if (attachment.residentSession)
+        attachment.residentSession.restartBeforeNextTurn = {
+          reason: "Claude composer settings changed",
+          showRuntimeNote: false,
+        };
     }
     applyChromeSetting(attachment, params.chromeEnabled);
     applySubagentSetting(attachment, params.providerSubagentsEnabled);
@@ -3101,11 +3287,32 @@ async function runTurnInput(
 
   try {
     await threadSession.session.waitForInitialization();
+    if (
+      intent === "new-turn" &&
+      promptText === "/compact" &&
+      params.preparedSummary &&
+      (await adoptSummary(
+        threadSession,
+        params.threadId,
+        params.preparedSummary,
+        acceptance,
+      ))
+    ) {
+      sendResult(id, { threadId: params.threadId });
+      return;
+    }
     const promptId = await pushPromptInput(
       threadSession,
       promptText,
       params.permissionEscalation,
     );
+    const { sessionOptions } = threadSession.attachment;
+    if (sessionOptions.promptSuggestions || sessionOptions.prepareIdleSummary) {
+      sendThreadDeltas(params.threadId, [
+        { kind: "extension.state", extensionKind: SUGGESTION, payload: null },
+        { kind: "extension.state", extensionKind: SUMMARY, payload: null },
+      ]);
+    }
     emitCanonicalTurnInputAccepted(
       threadSession,
       acceptance,

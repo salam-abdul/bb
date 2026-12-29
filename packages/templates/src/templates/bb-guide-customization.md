@@ -233,6 +233,24 @@ gate a feature are documented with it: `serverMove` in `bb guide machines`,
 `compactExpiredCache` offers a Compact chip in the composer when an idle
 thread's prompt cache has expired and its context holds at least 100k tokens;
 see `bb guide thread-messaging` for `--compact-first`.
+`bb settings experiment compactCodexContext true` enables the same choice
+for Codex at 85% context use, independent of cache lifetime.
+
+Claude Code provider settings apply on the next turn. Both are off by default
+and can consume extra quota or API credits.
+- `bb plugin config provider-claude-code set promptSuggestions true` enables
+  native follow-up drafts when Claude supplies one. In an empty desktop
+  composer, press Tab or Right Arrow to edit the suggestion, or Escape to dismiss.
+- `bb plugin config provider-claude-code set prepareIdleSummary true` also
+  requires `compactExpiredCache`. After 25 idle minutes with at least 200k
+  tokens and a reported one-hour cache, Claude runs /compact in a separate
+  local session with tools and hooks disabled. A cache hit is not guaranteed.
+  A provider session released earlier skips preparation. The original stays
+  in use until expiry. Keep history skips
+  compaction for one send. If the prepared session is missing or stale,
+  bb uses regular compaction. The provider can retain unused sessions under
+  its usual transcript retention policy.
+
 `serverRoutes` lets machines learn every available server access route and
 connect over the first one that answers, and adds Settings → Devices, where
 `bb access require-sign-in on` makes every device other than the server machine

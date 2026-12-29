@@ -29,6 +29,11 @@ const EXPERIMENT_DEFINITIONS: Record<
   ExperimentKey,
   { label: string; description: string }
 > = {
+  compactCodexContext: {
+    label: "Compact long Codex threads",
+    description:
+      "At 85% of the context window, compact before your next message. Choose Keep history in the composer to skip once.",
+  },
   compactExpiredCache: {
     label: "Compact before resuming expired sessions",
     description:

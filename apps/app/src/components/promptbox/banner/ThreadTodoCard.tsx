@@ -25,8 +25,9 @@ import {
 
 const STATUS_SORT_RANK: Record<ThreadTimelinePendingTodoItemStatus, number> = {
   in_progress: 0,
-  pending: 1,
-  completed: 2,
+  failed: 1,
+  pending: 2,
+  completed: 3,
 };
 
 const STATUS_ACTIVITY_STATE: Record<
@@ -34,6 +35,7 @@ const STATUS_ACTIVITY_STATE: Record<
   ActivityRowState
 > = {
   in_progress: "active",
+  failed: "failed",
   pending: "pending",
   completed: "completed",
 };
@@ -61,11 +63,15 @@ function getTodoSummary(items: readonly ThreadTimelinePendingTodoItem[]): {
   for (const item of items) {
     if (item.status === "completed") completedCount += 1;
   }
+  const active = items.find((item) => item.status === "in_progress");
+  const failed = items.filter((item) => item.status === "failed").length;
+  const detail =
+    (failed ? ` · ${failed} failed` : "") + (active ? ` · ${active.text}` : "");
   return {
-    visible: `${completedCount}/${items.length} complete`,
+    visible: `${completedCount}/${items.length} complete${detail}`,
     aria: `${completedCount} of ${items.length} ${
       items.length === 1 ? "item" : "items"
-    } complete`,
+    } complete${detail}`,
   };
 }
 
@@ -80,9 +86,17 @@ function TodoStatusIcon({
     case "in_progress":
       return (
         <Icon
-          name="Square"
+          name="Circle"
           className={cn(className, TODO_ACTIVE_ICON_CLASS)}
           aria-hidden="true"
+        />
+      );
+    case "failed":
+      return (
+        <Icon
+          name="X"
+          className={cn(className, activityIconClass(activityState))}
+          aria-hidden
         />
       );
     case "completed":
@@ -129,6 +143,7 @@ function TodoBody({
             )}
           >
             <TodoStatusIcon status={item.status} />
+            <span className="sr-only">{item.status.replace("_", " ")}</span>
             <ActivityRowText
               state={activityState}
               className="min-w-0 flex-1 truncate"
@@ -184,7 +199,7 @@ export function ThreadTodoCard({
             state="active"
             className="min-w-0 flex-1 truncate text-left"
           >
-            {summary.visible}
+            <span aria-live="polite">{summary.visible}</span>
           </ActivityRowText>
           <PromptStackHoverChevron isExpanded={isExpanded} />
         </button>

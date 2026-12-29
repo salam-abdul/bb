@@ -1,3 +1,4 @@
+import { composerStates } from "./src/composer-states.js";
 import { Hosts, Providers } from "@get-bb/plugin";
 import { definePlugin } from "@get-bb/plugin/server";
 import { CLAUDE_NATIVE_ROOTS_DECLARATION } from "./src/native-roots.js";
@@ -8,6 +9,22 @@ export default definePlugin({
   inject: [Hosts, Providers],
   provides: [UsageSource],
   settings: {
+    promptSuggestions: {
+      type: "boolean",
+      label: "Suggest follow-up prompts",
+      description:
+        "Ask Claude for an editable draft after a reply. Background requests can use quota or incur charges. Applies from the next turn.",
+      default: false,
+      live: true,
+    },
+    prepareIdleSummary: {
+      type: "boolean",
+      label: "Prepare summaries while the cache is warm",
+      description:
+        "After 25 minutes idle with 200k+ tokens and a one-hour cache, prepare a separate summary. Requires Compact before resuming expired sessions. Can use quota or incur full API costs even if unused. Applies from the next turn.",
+      default: false,
+      live: true,
+    },
     memoryEnabled: {
       type: "boolean",
       label: "Claude Code memory",
@@ -85,6 +102,7 @@ export default definePlugin({
 
     ctx.providers.register({
       id: "claude-code",
+      extensionKinds: composerStates,
       displayName: "Claude Code",
       icon: "./icons/claude-code.svg",
       strings: {
@@ -140,6 +158,8 @@ export default definePlugin({
       models: { scope: "host" },
       deriveProviderOptions(context) {
         return {
+          promptSuggestions: context.settings.promptSuggestions === true,
+          prepareIdleSummary: context.settings.prepareIdleSummary === true,
           memoryEnabled: context.settings.memoryEnabled !== false,
           providerSubagentsEnabled: context.settings.subagentsDisabled !== true,
           workflowsEnabled: context.settings.workflowsDisabled !== true,

@@ -10,6 +10,7 @@ import {
   type RuntimePermissionPolicy,
   buildShellEnvOverrides,
 } from "@get-bb/plugin/provider-bridge";
+import { preparedSummarySchema } from "./composer-states.js";
 import { z } from "zod";
 import {
   toClaudePermissionMode,
@@ -77,6 +78,8 @@ export type ClaudeSessionExecutionOptions = RuntimePermissionPolicy & {
   workflowsEnabled: boolean;
   chromeEnabled: boolean;
   disable1MContext: boolean;
+  promptSuggestions: boolean;
+  prepareIdleSummary: boolean;
   artifactsEnabled: boolean;
   sandboxEnabled: boolean;
   fullAccessApprovalsEnabled: boolean;
@@ -142,6 +145,8 @@ function buildInternalSessionParams(
     workflowsEnabled: args.options.workflowsEnabled,
     chromeEnabled: args.options.chromeEnabled,
     disable1MContext: args.options.disable1MContext,
+    promptSuggestions: args.options.promptSuggestions,
+    prepareIdleSummary: args.options.prepareIdleSummary,
     artifactsEnabled: args.options.artifactsEnabled,
     sandboxEnabled: args.options.sandboxEnabled,
     fullAccessApprovalsEnabled: args.options.fullAccessApprovalsEnabled,
@@ -161,6 +166,9 @@ const claudeProviderOptionsSchema = z
     workflowsEnabled: z.boolean().optional(),
     chromeEnabled: z.boolean().optional(),
     disable1MContext: z.boolean().optional(),
+    promptSuggestions: z.boolean().optional(),
+    prepareIdleSummary: z.boolean().optional(),
+    preparedSummary: preparedSummarySchema.optional().catch(undefined),
     artifactsEnabled: z.boolean().optional(),
     sandboxEnabled: z.boolean().optional(),
     fullAccessApprovalsEnabled: z.boolean().optional(),
@@ -212,6 +220,8 @@ export function buildClaudeSessionParams(
       workflowsEnabled: providerOptions.workflowsEnabled ?? false,
       chromeEnabled: providerOptions.chromeEnabled ?? false,
       disable1MContext: providerOptions.disable1MContext ?? false,
+      promptSuggestions: providerOptions.promptSuggestions ?? false,
+      prepareIdleSummary: providerOptions.prepareIdleSummary ?? false,
       artifactsEnabled: providerOptions.artifactsEnabled ?? false,
       sandboxEnabled: providerOptions.sandboxEnabled ?? true,
       fullAccessApprovalsEnabled:
@@ -272,6 +282,9 @@ export function buildClaudeTurnParams(
     workflowsEnabled: providerOptions.workflowsEnabled,
     chromeEnabled: providerOptions.chromeEnabled,
     disable1MContext: providerOptions.disable1MContext,
+    promptSuggestions: providerOptions.promptSuggestions,
+    prepareIdleSummary: providerOptions.prepareIdleSummary,
+    preparedSummary: providerOptions.preparedSummary,
     artifactsEnabled: providerOptions.artifactsEnabled,
     sandboxEnabled: providerOptions.sandboxEnabled,
     fullAccessApprovalsEnabled: providerOptions.fullAccessApprovalsEnabled,

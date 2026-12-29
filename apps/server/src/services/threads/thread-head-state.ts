@@ -1,6 +1,7 @@
 import {
   getLatestCompletedThreadContextClearSequence,
   getLatestModelFallbackRowSinceTurnRequest,
+  getLatestStoredThreadEventOfTypes,
   listContextWindowUsageRows,
   listLatestThreadStateEventRowsByKinds,
   listOpenTurnInputAcceptedRowsByThreadIds,
@@ -120,29 +121,32 @@ export function listOpenTurnRequestRows(
 export function readThreadContextWindowUsage(
   db: DbConnection,
   args: {
+    sequenceStart?: number;
+    providerId: string;
     atOrBeforeSequence?: number;
     compactionOfferEnabled: boolean;
     threadId: string;
   },
 ): ThreadContextWindowUsage | null {
   const sequenceStart =
+    args.sequenceStart ??
     getLatestCompletedThreadContextClearSequence(db, {
       atOrBeforeSequence: args.atOrBeforeSequence,
       threadId: args.threadId,
-    }) ?? 0;
-  const usage = extractThreadContextWindowUsage(
-    decodeRows(
-      db,
-      listContextWindowUsageRows(db, {
-        threadId: args.threadId,
-        sequenceStart,
-      }),
-    ),
-  );
-  return usage === null
+    }) ??
+    0;
+  const rows = listContextWindowUsageRows(db, {
+    threadId: args.threadId,
+    sequenceStart,
+  });
+  const measurement = rows.at(-1);
+  const usage = extractThreadContextWindowUsage(decodeRows(db, rows));
+  return usage === null || !measurement
     ? null
     : withCompactionOffer(db, {
+        measurement,
         enabled: args.compactionOfferEnabled,
+        providerId: args.providerId,
         sequenceStart,
         threadId: args.threadId,
         usage,
@@ -165,8 +169,18 @@ export function readThreadHeadState(
   const stateEvents = decodeVisible(
     listLatestStateRows(db, thread.id, options.extensionStateKinds),
   );
-  const todoEvents = decodeVisible(
-    listTodoSnapshotEventRowsForThread(db, { threadId: thread.id }),
+  const sequenceStart =
+    getLatestCompletedThreadContextClearSequence(db, {
+      threadId: thread.id,
+      atOrBeforeSequence,
+    }) ?? 0;
+  const todoEvents = decodeRows(
+    db,
+    listTodoSnapshotEventRowsForThread(db, {
+      threadId: thread.id,
+      afterSequence: sequenceStart,
+      atOrBeforeSequence,
+    }),
   );
   const fallbackRow = getLatestModelFallbackRowSinceTurnRequest(db, {
     threadId: thread.id,
@@ -188,11 +202,25 @@ export function readThreadHeadState(
       })?.promptMode ?? null,
     contextWindowUsage: readThreadContextWindowUsage(db, {
       atOrBeforeSequence,
+      sequenceStart,
+      providerId: thread.providerId,
       compactionOfferEnabled: options.compactionOfferEnabled,
       threadId: thread.id,
     }),
     extensionStates: extractThreadExtensionStates(
-      stateEvents,
+      stateEvents.filter(
+        ({ event, meta }) =>
+          event.type !== "thread/extensionState/updated" ||
+          (event.kind !== "provider-claude-code/suggestion" &&
+            event.kind !== "provider-claude-code/summary") ||
+          (meta.seq > sequenceStart &&
+            event.payload !== null &&
+            !getLatestStoredThreadEventOfTypes(db, {
+              threadId: thread.id,
+              types: ["turn/input/accepted", "thread/compacted"],
+              afterSequence: meta.seq,
+            })),
+      ),
       options.extensionStateKinds,
     ),
     modelFallback: extractThreadTimelineModelFallback(fallbackEvents),

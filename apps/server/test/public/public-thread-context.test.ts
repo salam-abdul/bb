@@ -148,6 +148,61 @@ describe("recorded thread context API", () => {
     });
   });
 
+  it("offers Codex compaction at 85% without a TTL and waits for fresh usage after compacting", async () => {
+    await withTestHarness(async (harness) => {
+      const { thread } = seedThreadFixture(harness, {
+        thread: { providerId: "codex" },
+      });
+      const base = {
+        threadId: thread.id,
+        providerThreadId: "codex-session",
+        scope: turnScope("turn-1"),
+        itemId: null,
+        itemKind: null,
+        parentToolCallId: null,
+      };
+      const measure = (sequence: number, usedTokens: number) =>
+        insertEvents(harness.db, harness.hub, [
+          {
+            ...base,
+            sequence,
+            type: "thread/contextWindowUsage/updated",
+            data: JSON.stringify({
+              contextWindowUsage: {
+                usedTokens,
+                modelContextWindow: 258400,
+                estimated: false,
+              },
+            }),
+          },
+        ]);
+      const read = async () => {
+        const root = `/api/v1/threads/${thread.id}`;
+        const { usage } = await (
+          await harness.app.request(root + "/context")
+        ).json();
+        const { contextWindowUsage } = await (
+          await harness.app.request(root + "/timeline")
+        ).json();
+        expect(contextWindowUsage).toEqual(usage);
+        return usage.compactionOfferAt;
+      };
+      measure(1, 233000);
+      expect(await read()).toBeUndefined();
+      setExperiments(harness.db, { compactCodexContext: true });
+      measure(2, 219639);
+      expect(await read()).toBeUndefined();
+      measure(3, 219640);
+      expect(await read()).toEqual(expect.any(String));
+      insertEvents(harness.db, harness.hub, [
+        { ...base, sequence: 4, type: "thread/compacted", data: "{}" },
+      ]);
+      expect(await read()).toBeUndefined();
+      measure(5, 233000);
+      expect(await read()).toEqual(expect.any(String));
+    });
+  });
+
   it("offers compaction once a large context's prompt cache expires", async () => {
     await withTestHarness(async (harness) => {
       const { thread } = seedThreadFixture(harness, {
@@ -225,10 +280,15 @@ describe("recorded thread context API", () => {
       expect(offerAt).toBeGreaterThanOrEqual(before + 3_600_000);
       expect(offerAt).toBeLessThanOrEqual(after + 3_600_000);
 
-      insertUsage(3, 150_000, {});
+      insertEvents(harness.db, harness.hub, [
+        { ...base, sequence: 3, type: "thread/compacted", data: "{}" },
+      ]);
       expect(await read()).toBeUndefined();
 
-      insertUsage(5, 99_999, { promptCacheTtlMs: 300_000 });
+      insertUsage(4, 150_000, {});
+      expect(await read()).toBeUndefined();
+
+      insertUsage(6, 99_999, { promptCacheTtlMs: 300_000 });
       expect(await read()).toBeUndefined();
     });
   });

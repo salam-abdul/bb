@@ -51,6 +51,7 @@ export interface UseThreadTimelineControllerResult {
   activeWorkflows: ThreadTimelineResponse["activeWorkflows"];
   activeBackgroundCommands: ThreadTimelineResponse["activeBackgroundCommands"];
   contextBoundarySeq: ThreadTimelineResponse["contextBoundarySeq"];
+  extensionStates: ThreadTimelineResponse["extensionStates"];
   contextWindowUsage: ThreadTimelineResponse["contextWindowUsage"];
   providerCommands: ThreadTimelineResponse["providerCommands"];
   sessionOptions: ThreadTimelineResponse["sessionOptions"];
@@ -377,6 +378,7 @@ export function useThreadTimelineController({
     activeWorkflows: latestTimeline?.activeWorkflows ?? [],
     activeBackgroundCommands: latestTimeline?.activeBackgroundCommands ?? [],
     contextBoundarySeq: latestTimeline?.contextBoundarySeq ?? null,
+    extensionStates: latestTimeline?.extensionStates ?? {},
     contextWindowUsage: latestTimeline?.contextWindowUsage,
     providerCommands: latestTimeline?.providerCommands ?? null,
     sessionOptions: latestTimeline?.sessionOptions ?? null,

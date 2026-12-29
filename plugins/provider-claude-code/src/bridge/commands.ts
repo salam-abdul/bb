@@ -22,6 +22,7 @@ import {
   providerInstallationRunParamsSchema,
   providerInstallationStatusParamsSchema,
 } from "@get-bb/plugin/provider-bridge";
+import { preparedSummarySchema } from "../composer-states.js";
 import { z } from "zod";
 import { claudePermissionModeSchema } from "../interactive-contract.js";
 
@@ -59,6 +60,8 @@ export const claudeThreadStartParamsSchema = z.object({
   workflowsEnabled: z.boolean(),
   chromeEnabled: z.boolean(),
   disable1MContext: z.boolean(),
+  promptSuggestions: z.boolean(),
+  prepareIdleSummary: z.boolean(),
   artifactsEnabled: z.boolean(),
   sandboxEnabled: z.boolean(),
   fullAccessApprovalsEnabled: z.boolean(),
@@ -93,6 +96,9 @@ export const claudeTurnStartParamsSchema = z.object({
   workflowsEnabled: z.boolean().optional(),
   chromeEnabled: z.boolean().optional(),
   disable1MContext: z.boolean().optional(),
+  promptSuggestions: z.boolean().optional(),
+  prepareIdleSummary: z.boolean().optional(),
+  preparedSummary: preparedSummarySchema.optional(),
   artifactsEnabled: z.boolean().optional(),
   sandboxEnabled: z.boolean().optional(),
   fullAccessApprovalsEnabled: z.boolean().optional(),

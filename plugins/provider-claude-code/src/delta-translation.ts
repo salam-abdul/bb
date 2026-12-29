@@ -1579,6 +1579,14 @@ export function createClaudeDeltaTranslator(
       commandDescriptionsEnabled = enabled;
     },
     hasOpenTurn,
+    hasLiveTasks(threadId: string) {
+      const state = statesByThreadId.get(threadId);
+      if (!state) return false;
+      for (const task of state.tasksById.values()) {
+        if (!task.terminal) return true;
+      }
+      return false;
+    },
     setClaudeModelContextWindowHint,
     setClaudeReportedContextWindow,
     translate,

@@ -341,6 +341,18 @@ function seedWorld() {
   return { db, empty, full };
 }
 
+it("restricts the latest plan to the visible range after a clear", () => {
+  const { db, full: {threadId} } = seedWorld();
+  try {
+    const read = (afterSequence:number,atOrBeforeSequence:number) => sequences(listTodoSnapshotEventRowsForThread(db,{threadId,afterSequence,atOrBeforeSequence}));
+    expect(read(2,3)).toEqual([3]);
+    expect(read(3,4)).toEqual([]);
+    expect(read(0,2)).toEqual([]);
+  } finally {
+    db.$client.close();
+  }
+});
+
 it.each(cases)(
   "reuses the compiled $name read with fresh bindings",
   ({ read, full, empty }) => {

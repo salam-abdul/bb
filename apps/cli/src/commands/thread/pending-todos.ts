@@ -26,14 +26,16 @@ export async function fetchThreadPendingTodos(
 
 const STATUS_BULLET: Record<ThreadTimelinePendingTodoItemStatus, string> = {
   in_progress: "[>]",
+  failed: "[!]",
   pending: "[ ]",
   completed: "[x]",
 };
 
 const STATUS_RANK: Record<ThreadTimelinePendingTodoItemStatus, number> = {
   in_progress: 0,
-  pending: 1,
-  completed: 2,
+  failed: 1,
+  pending: 2,
+  completed: 3,
 };
 
 interface TodoCounts {

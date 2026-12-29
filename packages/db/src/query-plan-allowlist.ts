@@ -20,6 +20,10 @@ function boundedCorrelatedEvents(
 
 export const QUERY_PLAN_ALLOWLIST: readonly QueryPlanAllowlistEntry[] = [
   acceptedEventsIndex(
+    `${EVENTS}#listTodoSnapshotEventRowsForThread`,
+    "The partial plan-steps index contains both plan event types in sequence order. A bounded reverse seek reads at most one matching row.",
+  ),
+  acceptedEventsIndex(
     `${EVENTS}#isStoredTurnMainRunIdle`,
     "turn/mainRun/updated is rare per thread; measured 0.013 ms vs 0.012 ms",
   ),

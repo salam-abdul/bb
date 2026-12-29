@@ -3919,6 +3919,8 @@ export interface ExperimentalComposerInput {
    * `handoff`, which bb still passes and no longer documents.
    */
   destination?: ReactNode;
+  /** An optional draft for the empty editor. Accepting must never send it. */
+  suggestedDraft?: { id: string; text: string };
   /** bb's chip offering to compact the context before sending. */
   compactBeforeSend?: ReactNode;
   submission: ExperimentalComposerSubmission;

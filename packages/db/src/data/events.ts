@@ -2974,6 +2974,8 @@ export interface ListLatestOpenBackgroundTaskStateRowsForThreadArgs {
 
 export interface ListTodoSnapshotEventRowsForThreadArgs {
   threadId: string;
+  afterSequence?: number;
+  atOrBeforeSequence?: number;
 }
 
 const prepareLatestTodoSnapshotEventRow = (db: DbQueryConnection) =>
@@ -2983,6 +2985,8 @@ const prepareLatestTodoSnapshotEventRow = (db: DbQueryConnection) =>
     .where(
       and(
         eq(events.threadId, placeholder("threadId")),
+        gt(events.sequence, placeholder("afterSequence")),
+        lte(events.sequence, placeholder("atOrBeforeSequence")),
         sql`((${events.itemKind} = 'planSteps' AND ${events.type} = 'item/completed') OR ${events.type} = 'turn/plan/updated')`,
       ),
     )
@@ -2996,6 +3000,8 @@ export function listTodoSnapshotEventRowsForThread(
 ): StoredEventRow[] {
   const row = prepareCachedQuery(db, prepareLatestTodoSnapshotEventRow).get({
     threadId: args.threadId,
+    afterSequence: args.afterSequence ?? -1,
+    atOrBeforeSequence: args.atOrBeforeSequence ?? Number.MAX_SAFE_INTEGER,
   });
   return row ? [row] : [];
 }
