@@ -936,6 +936,59 @@ describe("bridge", () => {
     }
   });
 
+  it("keeps a background job alive when suggestions are enabled mid-session", async () => {
+    const bridge = createBridgeJsonRpcTestHarness(handleLine);
+    const threadId = "suggestion-toggle";
+    const live = createControlledClaudeQuery();
+    queryMock.mockReturnValue(live);
+    try {
+      bridge.sendRequest(1, "thread/start", {
+        threadId,
+        cwd: "/tmp/worktree",
+        instructionMode: "append",
+        options: canonicalOptions({
+          providerOptions: { promptSuggestions: false },
+        }),
+      });
+      const providerThreadId = getProviderThreadIdFromResult(
+        await bridge.waitForResponse(1),
+      );
+      const original = getLatestQueryCall();
+      const start = async (id: number, promptSuggestions: boolean) => {
+        bridge.sendRequest(
+          id,
+          "turn/start",
+          canonicalTurnParams({
+            threadId,
+            providerThreadId,
+            providerOptions: { promptSuggestions },
+            input: [{ type: "text", text: "Continue" }],
+          }),
+        );
+        await readNextPrompt(original);
+        await bridge.waitForResponse(id);
+      };
+      await start(2, false);
+      live.emit({
+        type: "system",
+        subtype: "task_started",
+        task_id: "watcher",
+        description: "Watch",
+        task_type: "local_bash",
+        uuid: randomUUID(),
+        session_id: providerThreadId,
+      });
+      live.emit(createSuccessfulResultMessage(providerThreadId));
+      await bridge.flushWork();
+      await start(3, true);
+      expect(queryMock).toHaveBeenCalledTimes(1);
+      expect(live.close).not.toHaveBeenCalled();
+    } finally {
+      live.finish();
+      bridge.restore();
+    }
+  });
+
   it("accepts one native suggestion after a successful result and clears it on the next input", async () => {
     const bridge = createBridgeJsonRpcTestHarness(handleLine);
     const threadId = "suggestion-thread";

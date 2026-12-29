@@ -282,6 +282,7 @@ interface ClaudeSessionPermissionGrantCoverageArgs {
 interface ClaudeSessionRestart {
   reason: string;
   showRuntimeNote: boolean;
+  waitForBackgroundTasks?: boolean;
 }
 
 interface ThreadSession {
@@ -1669,7 +1670,11 @@ async function getWritableThreadSession(
     : intent === "new-turn"
       ? threadSession.restartBeforeNextTurn
       : null;
-  if (replacement === null) {
+  if (
+    replacement === null ||
+    (replacement.waitForBackgroundTasks &&
+      threadSession.translator.hasLiveTasks(threadId))
+  ) {
     return threadSession;
   }
   return replaceThreadSessionBeforeNextTurn({
@@ -3232,9 +3237,10 @@ async function runTurnInput(
       attachment.sessionOptions[key] = next;
       attachment.sessionConstructionConfig.sessionOptions[key] = next;
       if (attachment.residentSession)
-        attachment.residentSession.restartBeforeNextTurn = {
+        attachment.residentSession.restartBeforeNextTurn ??= {
           reason: "Claude composer settings changed",
           showRuntimeNote: false,
+          waitForBackgroundTasks: true,
         };
     }
     applyChromeSetting(attachment, params.chromeEnabled);

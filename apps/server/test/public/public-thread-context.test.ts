@@ -198,7 +198,29 @@ describe("recorded thread context API", () => {
         { ...base, sequence: 4, type: "thread/compacted", data: "{}" },
       ]);
       expect(await read()).toBeUndefined();
-      measure(5, 233000);
+      const usage = {
+        totalTokens: 100,
+        inputTokens: 80,
+        cachedInputTokens: 0,
+        outputTokens: 20,
+        reasoningOutputTokens: 0,
+      };
+      insertEvents(harness.db, harness.hub, [
+        {
+          ...base,
+          sequence: 5,
+          type: "thread/tokenUsage/updated",
+          data: JSON.stringify({
+            tokenUsage: {
+              total: usage,
+              last: usage,
+              modelContextWindow: 258400,
+            },
+          }),
+        },
+      ]);
+      expect(await read()).toBeUndefined();
+      measure(6, 233000);
       expect(await read()).toEqual(expect.any(String));
     });
   });
