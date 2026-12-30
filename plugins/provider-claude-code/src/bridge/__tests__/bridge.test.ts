@@ -34,12 +34,14 @@ import {
   type RuntimePermissionScope,
 } from "@get-bb/plugin/provider-bridge";
 
-const { queryMock, contextQueryMock } = vi.hoisted(() => ({
+const { queryMock, contextQueryMock, readTranscript } = vi.hoisted(() => ({
+  readTranscript: vi.fn(),
   queryMock: vi.fn(),
   contextQueryMock: vi.fn(),
 }));
 
 vi.mock("@anthropic-ai/claude-agent-sdk", () => ({
+  getSessionMessages: readTranscript,
   query: (args: {
     options?: { persistSession?: boolean; forkSession?: boolean };
   }) =>
@@ -775,6 +777,287 @@ describe("bridge", () => {
     }
   });
 
+  it.each(["live job", "initialization failure"])(
+    "keeps the original Claude session during compaction on %s",
+    async (scenario) => {
+      const bridge = createBridgeJsonRpcTestHarness(handleLine);
+      const threadId = "fallback-thread";
+      const source = createControlledClaudeQuery();
+      const fork = createControlledClaudeQuery();
+      fork.initializationResult.mockRejectedValueOnce(
+        new Error("resume failed"),
+      );
+      queryMock.mockReturnValueOnce(source).mockReturnValue(fork);
+      const providerOptions = { prepareIdleSummary: true };
+      try {
+        bridge.sendRequest(1, "thread/start", {
+          threadId,
+          cwd: "/tmp/worktree",
+          instructionMode: "append",
+          options: canonicalOptions({ providerOptions }),
+        });
+        const providerThreadId = getProviderThreadIdFromResult(
+          await bridge.waitForResponse(1),
+        );
+        const original = getLatestQueryCall();
+        if (scenario === "live job") {
+          bridge.sendRequest(
+            2,
+            "turn/start",
+            canonicalTurnParams({
+              threadId,
+              providerThreadId,
+              providerOptions,
+              input: [{ type: "text", text: "Run a server" }],
+            }),
+          );
+          await readNextPrompt(original);
+          await bridge.waitForResponse(2);
+          source.emit({
+            type: "system",
+            subtype: "task_started",
+            task_id: "job",
+            description: "Watch",
+            task_type: "local_bash",
+            uuid: randomUUID(),
+            session_id: providerThreadId,
+          });
+          source.emit(createSuccessfulResultMessage(providerThreadId));
+          await bridge.flushWork();
+        }
+        const preparedSummary = {
+          source: providerThreadId,
+          threadId,
+          session: randomUUID(),
+          sourceTip: randomUUID(),
+          summaryTip: randomUUID(),
+          expiresAt: Date.now() - 1000,
+        };
+        readTranscript
+          .mockResolvedValueOnce([{ uuid: preparedSummary.sourceTip }])
+          .mockResolvedValueOnce([{ uuid: preparedSummary.summaryTip }]);
+        bridge.sendRequest(
+          3,
+          "turn/start",
+          canonicalTurnParams({
+            threadId,
+            providerThreadId,
+            input: [{ type: "text", text: "/compact" }],
+            providerOptions: { ...providerOptions, preparedSummary },
+          }),
+        );
+        expect(await readNextPromptText(original)).toEqual("/compact");
+        await bridge.waitForResponse(3);
+        expect(queryMock).toHaveBeenCalledTimes(
+          scenario === "live job" ? 1 : 2,
+        );
+        expect(source.close).not.toHaveBeenCalled();
+      } finally {
+        readTranscript.mockReset();
+        source.finish();
+        fork.finish();
+        bridge.restore();
+      }
+    },
+  );
+
+  it("resumes a verified prepared session and acknowledges compaction without pushing a second /compact", async () => {
+    const bridge = createBridgeJsonRpcTestHarness(handleLine);
+    const threadId = "summary-thread";
+    const source = createControlledClaudeQuery();
+    const fork = createControlledClaudeQuery();
+    queryMock.mockReturnValueOnce(source).mockReturnValueOnce(fork);
+    try {
+      const providerOptions = { prepareIdleSummary: true };
+      bridge.sendRequest(1, "thread/start", {
+        threadId,
+        cwd: "/tmp/worktree",
+        instructionMode: "append",
+        options: canonicalOptions({ providerOptions }),
+      });
+      const providerThreadId = getProviderThreadIdFromResult(
+        await bridge.waitForResponse(1),
+      );
+      const preparedSummary = {
+        source: providerThreadId,
+        threadId,
+        session: randomUUID(),
+        sourceTip: randomUUID(),
+        summaryTip: randomUUID(),
+        expiresAt: Date.now() - 1000,
+      };
+      readTranscript
+        .mockResolvedValueOnce([{ uuid: preparedSummary.sourceTip }])
+        .mockResolvedValueOnce([{ uuid: preparedSummary.summaryTip }]);
+      bridge.sendRequest(
+        2,
+        "turn/start",
+        canonicalTurnParams({
+          threadId,
+          providerThreadId,
+          input: [{ type: "text", text: "/compact" }],
+          providerOptions: { ...providerOptions, preparedSummary },
+        }),
+      );
+      await vi.waitFor(() => expect(queryMock).toHaveBeenCalledTimes(2));
+      await bridge.waitForResponse(2);
+      expect(getLatestQueryOptions()).toMatchObject({
+        resume: preparedSummary.session,
+      });
+      expect(source.close).toHaveBeenCalledOnce();
+      expect(
+        assembleCapturedThreadEvents(bridge.messages, "claude-code").map(
+          (e) => e.type,
+        ),
+      ).toEqual(
+        expect.arrayContaining([
+          "turn/input/accepted",
+          "thread/compacted",
+          "turn/completed",
+        ]),
+      );
+      bridge.sendRequest(
+        3,
+        "turn/start",
+        canonicalTurnParams({
+          threadId,
+          providerThreadId: preparedSummary.session,
+          input: [{ type: "text", text: "Continue" }],
+          providerOptions,
+        }),
+      );
+      expect(
+        (await readNextPrompt(getLatestQueryCall())).message.content,
+      ).toEqual("Continue");
+      await bridge.waitForResponse(3);
+    } finally {
+      fork.finish();
+      bridge.restore();
+    }
+  });
+
+  it("keeps a background job alive when suggestions are enabled mid-session", async () => {
+    const bridge = createBridgeJsonRpcTestHarness(handleLine);
+    const threadId = "suggestion-toggle";
+    const live = createControlledClaudeQuery();
+    queryMock.mockReturnValue(live);
+    try {
+      bridge.sendRequest(1, "thread/start", {
+        threadId,
+        cwd: "/tmp/worktree",
+        instructionMode: "append",
+        options: canonicalOptions({
+          providerOptions: { promptSuggestions: false },
+        }),
+      });
+      const providerThreadId = getProviderThreadIdFromResult(
+        await bridge.waitForResponse(1),
+      );
+      const original = getLatestQueryCall();
+      const start = async (id: number, promptSuggestions: boolean) => {
+        bridge.sendRequest(
+          id,
+          "turn/start",
+          canonicalTurnParams({
+            threadId,
+            providerThreadId,
+            providerOptions: { promptSuggestions },
+            input: [{ type: "text", text: "Continue" }],
+          }),
+        );
+        await readNextPrompt(original);
+        await bridge.waitForResponse(id);
+      };
+      await start(2, false);
+      live.emit({
+        type: "system",
+        subtype: "task_started",
+        task_id: "watcher",
+        description: "Watch",
+        task_type: "local_bash",
+        uuid: randomUUID(),
+        session_id: providerThreadId,
+      });
+      live.emit(createSuccessfulResultMessage(providerThreadId));
+      await bridge.flushWork();
+      await start(3, true);
+      expect(queryMock).toHaveBeenCalledTimes(1);
+      expect(live.close).not.toHaveBeenCalled();
+    } finally {
+      live.finish();
+      bridge.restore();
+    }
+  });
+
+  it("accepts one native suggestion after a successful result and clears it on the next input", async () => {
+    const bridge = createBridgeJsonRpcTestHarness(handleLine);
+    const threadId = "suggestion-thread";
+    const live = createControlledClaudeQuery();
+    queryMock.mockReturnValue(live);
+    const providerOptions = { promptSuggestions: true };
+    try {
+      bridge.sendRequest(1, "thread/start", {
+        threadId,
+        cwd: "/tmp/worktree",
+        instructionMode: "append",
+        options: canonicalOptions({ providerOptions }),
+      });
+      const providerThreadId = getProviderThreadIdFromResult(
+        await bridge.waitForResponse(1),
+      );
+      expect(getLatestQueryOptions()).toMatchObject({
+        promptSuggestions: true,
+      });
+      const start = async (id: number) => {
+        bridge.sendRequest(
+          id,
+          "turn/start",
+          canonicalTurnParams({
+            threadId,
+            providerThreadId,
+            input: [{ type: "text", text: "Hello" }],
+            providerOptions,
+          }),
+        );
+        await readNextPrompt(getLatestQueryCall());
+        await bridge.waitForResponse(id);
+      };
+      const emit = (suggestion: string) =>
+        live.emit({
+          type: "prompt_suggestion",
+          suggestion,
+          session_id: providerThreadId,
+          uuid: randomUUID(),
+        });
+      await start(2);
+      emit("too early");
+      live.emit(
+        createAssistantToolUseMessage({
+          parentToolUseId: null,
+          toolName: "Bash",
+          toolUseId: "first",
+          toolInput: { command: "pwd" },
+        }),
+      );
+      live.emit(createSuccessfulResultMessage(providerThreadId));
+      emit("Run tests");
+      emit("duplicate");
+      await vi.waitFor(() =>
+        expect(JSON.stringify(bridge.messages)).toContain("Run tests"),
+      );
+      await start(3);
+      emit("too late");
+      live.finish();
+      await new Promise((resolve) => setImmediate(resolve));
+      const messages = JSON.stringify(bridge.messages);
+      expect(messages).not.toMatch(/too early|too late|duplicate/);
+      expect(
+        messages.lastIndexOf("provider-claude-code/suggestion"),
+      ).toBeGreaterThan(messages.indexOf("Run tests"));
+    } finally {
+      bridge.restore();
+    }
+  });
   it.each([
     [200_000, false],
     [1_000_000, false],

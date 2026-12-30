@@ -92,6 +92,8 @@ vi.mock("@/components/ui/app-route-anchor", async (importOriginal) => {
 });
 
 vi.mock("@/components/promptbox/FollowUpPromptBox", async () => {
+  const { CompactBeforeSendChip } =
+    await import("@/components/promptbox/CompactBeforeSendChip");
   const { ComposerBannersSlot } = await vi.importActual<
     typeof import("@/components/plugin/PluginComposerBanners")
   >("@/components/plugin/PluginComposerBanners");
@@ -128,6 +130,7 @@ vi.mock("@/components/promptbox/FollowUpPromptBox", async () => {
   return {
     FollowUpPromptBox: ({
       activePromptMode,
+      compactBeforeSend,
       typeahead,
       attachments,
       composer,
@@ -146,6 +149,9 @@ vi.mock("@/components/promptbox/FollowUpPromptBox", async () => {
       textEffects,
     }: {
       activePromptMode?: ThreadTimelineActivePromptMode | null;
+      compactBeforeSend?:
+        | import("@/components/promptbox/CompactBeforeSendChip").CompactBeforeSendOffer
+        | null;
       typeahead: TypeaheadConfig;
       attachments: {
         onAttachFiles: (files: File[]) => void | Promise<void>;
@@ -212,6 +218,7 @@ vi.mock("@/components/promptbox/FollowUpPromptBox", async () => {
     }) => (
       <div data-testid="follow-up-prompt-box">
         {environmentSummary}
+        {compactBeforeSend && <CompactBeforeSendChip {...compactBeforeSend} />}
         <div data-testid="prompt-stack">
           {leadingBanner}
           {pluginComposerHost ? (
@@ -561,10 +568,6 @@ vi.mock("@/components/promptbox/banner/ThreadPromptModeCard", () => ({
         ) : null}
       </div>
     ) : null,
-}));
-
-vi.mock("@/components/promptbox/banner/ThreadTodoCard", () => ({
-  ThreadTodoCard: () => null,
 }));
 
 vi.mock("@/components/promptbox/banner/ThreadWorkflowCard", () => {

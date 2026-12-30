@@ -32,6 +32,8 @@ export interface SdkSessionOptions {
   model?: string;
   additionalDirectories?: readonly string[];
   effort?: Options["effort"];
+  promptSuggestions?: boolean;
+  prepareIdleSummary?: boolean;
   sessionId?: string;
   permissionMode?: ClaudePermissionMode;
   allowBypassPermissions: boolean;
@@ -49,7 +51,7 @@ export interface SdkSessionOptions {
   pathToClaudeCodeExecutable?: Options["pathToClaudeCodeExecutable"];
   plugins?: Options["plugins"];
   thinking?: Options["thinking"];
-  settings?: Options["settings"];
+  settings?: Settings;
   extraArgs?: Options["extraArgs"];
   recordThreadId?: () => string;
 }
@@ -292,6 +294,7 @@ export class SdkSession {
               }),
           }
         : {}),
+      promptSuggestions: this.options.promptSuggestions === true,
       includePartialMessages: true,
       settingSources: ["user", "project", "local"],
       persistSession: true,
@@ -330,7 +333,13 @@ export class SdkSession {
         : {}),
       ...(this.options.plugins ? { plugins: this.options.plugins } : {}),
       ...(this.options.thinking ? { thinking: this.options.thinking } : {}),
-      ...(this.options.settings ? { settings: this.options.settings } : {}),
+      settings: this.options.prepareIdleSummary
+        ? {
+            ...this.options.settings,
+            idleCompaction: false,
+            precomputeCompactionEnabled: false,
+          }
+        : this.options.settings,
       extraArgs: {
         ...this.options.extraArgs,
         "replay-user-messages": null,

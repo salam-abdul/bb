@@ -29,6 +29,8 @@ export interface BuildSessionOptionsArgs {
   workflowsEnabled: boolean;
   chromeEnabled: boolean;
   disable1MContext: boolean;
+  promptSuggestions?: boolean;
+  prepareIdleSummary?: boolean;
   artifactsEnabled: boolean;
   sandboxEnabled: boolean;
   memoryEnabled?: boolean;
@@ -257,6 +259,8 @@ export function buildSessionOptions(
 
   return {
     cwd: params.cwd,
+    promptSuggestions: params.promptSuggestions,
+    prepareIdleSummary: params.prepareIdleSummary,
     systemPrompt,
     model,
     env: {

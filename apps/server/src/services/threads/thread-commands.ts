@@ -15,6 +15,7 @@ import {
   ClientTurnRequestId,
   EnvironmentStatus,
   promptInputHasCommandMention,
+  isStandaloneBuiltinCompactCommand,
 } from "@bb/domain";
 import {
   type HostDaemonCommand,
@@ -33,6 +34,10 @@ import {
   getLastProviderThreadId,
   requireDispatchableProviderThreadId,
 } from "./thread-events.js";
+import {
+  isCompactionOfferEnabled,
+  preparedClaudeSummary,
+} from "./compaction-offer.js";
 import { resolvePendingThreadSessionOptions } from "./thread-session-options.js";
 import type { ThreadForkDescriptor } from "./thread-startup-store.js";
 import {
@@ -220,7 +225,7 @@ function toRuntimeExecutionOptions(
     input: args.input,
     providerId: args.providerId,
   });
-  const providerOptions =
+  const derivedOptions =
     args.deps.providerRegistry.get(args.providerId)?.deriveProviderOptions({
       threadId: args.threadId,
       projectId: args.projectId,
@@ -228,6 +233,23 @@ function toRuntimeExecutionOptions(
       permissionMode,
       ...(promptMode !== undefined ? { promptMode } : {}),
     }) ?? {};
+  const providerOptions = { ...derivedOptions };
+  if (
+    args.providerId === "claude-code" &&
+    providerOptions.prepareIdleSummary === true
+  ) {
+    providerOptions.prepareIdleSummary = isCompactionOfferEnabled(
+      args.deps,
+      args.providerId,
+    );
+    if (
+      providerOptions.prepareIdleSummary &&
+      isStandaloneBuiltinCompactCommand(args.input)
+    ) {
+      const prepared = preparedClaudeSummary(args.deps.db, args.threadId);
+      if (prepared) providerOptions.preparedSummary = prepared;
+    }
+  }
   const sessionOptions = resolvePendingThreadSessionOptions(
     args.deps.db,
     args.threadId,

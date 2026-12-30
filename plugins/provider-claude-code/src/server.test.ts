@@ -25,6 +25,7 @@ async function loadClaudeCodePlugin() {
 function providerOptions(
   declaration: Awaited<ReturnType<typeof loadClaudeCodePlugin>>["declaration"],
   settings: ProviderOptionsContext["settings"],
+  promptMode?: "plan",
 ) {
   const deriveProviderOptions = declaration.deriveProviderOptions;
   if (deriveProviderOptions === undefined) {
@@ -36,10 +37,30 @@ function providerOptions(
     model: "claude-sonnet-5",
     permissionMode: "accept-edits",
     settings,
+    ...(promptMode ? { promptMode } : {}),
   });
 }
 
 describe("the Claude Code provider settings", () => {
+  it("requires opt-in for background requests and accepts clearing both composer states", async () => {
+    const { declaration, host } = await loadClaudeCodePlugin();
+    for (const key of ["promptSuggestions", "prepareIdleSummary"] as const) {
+      expect(host.harness.registrations.settingsDescriptors[key]).toMatchObject(
+        { default: false },
+      );
+      expect(providerOptions(declaration, {})[key]).toBe(false);
+      expect(providerOptions(declaration, { [key]: true })[key]).toBe(true);
+      expect(providerOptions(declaration, { [key]: true }, "plan")[key]).toBe(
+        true,
+      );
+    }
+    for (const kind of ["suggestion", "summary"]) {
+      const schema = declaration.extensionKinds?.[kind]?.state;
+      if (!schema) throw new Error("Missing composer state schema");
+      expect(await schema["~standard"].validate(null)).toEqual({ value: null });
+      expect((await schema["~standard"].validate({})).issues).toBeDefined();
+    }
+  });
   it("keeps the Claude Code sandbox on by default and derives an explicit opt-out", async () => {
     const { declaration, host } = await loadClaudeCodePlugin();
 

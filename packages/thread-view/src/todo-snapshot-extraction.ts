@@ -42,7 +42,7 @@ const PLAN_STEP_TODO_STATUSES: Readonly<
   pending: "pending",
   active: "in_progress",
   completed: "completed",
-  failed: "completed",
+  failed: "failed",
 };
 
 function extractPlanStepsCandidate(
@@ -69,8 +69,7 @@ export function extractThreadTimelinePendingTodos(
   threadStatus: Thread["status"],
   events: readonly ThreadEventWithMeta[],
 ): ThreadTimelinePendingTodos | null {
-  if (threadStatus !== "active") return null;
-
+  if (threadStatus === "pending") return null;
   let best: SnapshotCandidate | null = null;
   for (const { event, meta } of getOrderedThreadEvents(events)) {
     const candidate = extractPlanStepsCandidate(event, meta);

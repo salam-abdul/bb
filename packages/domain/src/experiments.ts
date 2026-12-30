@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const experimentKeys = [
+  "compactCodexContext",
   "compactExpiredCache",
   "serverMove",
   "performanceDiagnostics",
@@ -37,6 +38,7 @@ export const experimentUpdatesSchema = z.partialRecord(
 export type ExperimentUpdates = z.infer<typeof experimentUpdatesSchema>;
 
 export const defaultExperiments: Experiments = {
+  compactCodexContext: false,
   compactExpiredCache: false,
   serverMove: false,
   performanceDiagnostics: false,
@@ -51,6 +53,7 @@ export const defaultExperiments: Experiments = {
 };
 
 export const earlyAdopterExperiments: Experiments = {
+  compactCodexContext: false,
   compactExpiredCache: true,
   serverMove: false,
   performanceDiagnostics: false,

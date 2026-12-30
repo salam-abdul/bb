@@ -1274,6 +1274,7 @@ experiment you set yourself keeps your value either way.
 `/system/config` and `sdk.system.config()` return the resolved values in
 `experiments`.
 
+- `compactCodexContext` (off by default) offers next-send compaction at 85% of the Codex context window. Choose Keep history to skip one send. No cache lifetime is inferred.
 - `compactExpiredCache` (on for early adopters) reports `compactionOfferAt` on a thread's context
   usage (timeline `contextWindowUsage` and `bb thread context`) once the
   provider has reported a prompt-cache lifetime, the provider supports manual

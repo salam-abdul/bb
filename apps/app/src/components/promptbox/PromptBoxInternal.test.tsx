@@ -1829,6 +1829,38 @@ describe("ComposerBox programmatic submit", () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["Tab", "ArrowRight"])(
+    "accepts suggested text literally into an editable draft with %s",
+    async (key) => {
+      const text = "Review <main> & test";
+      const { changes, onSubmit } = renderPromptBox("", {
+        props: { suggestedDraft: { id: "offer", text } },
+      });
+      await waitForPromptFocus();
+      const editor = getPromptEditorElement();
+      expect(editor.getAttribute("data-placeholder")).toContain(text);
+      fireEvent.keyDown(editor, { key });
+      await waitFor(() => expect(changes.at(-1)?.value).toEqual(text));
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(editor.textContent).toBe(text);
+      expect(editor.getAttribute("data-placeholder")).not.toContain(text);
+    },
+  );
+
+  it("leaves composed input alone and dismisses a suggestion with Escape", async () => {
+    const { changes } = renderPromptBox("", {
+      props: { suggestedDraft: { id: "dismiss", text: "Try again" } },
+    });
+    await waitForPromptFocus();
+    const editor = getPromptEditorElement();
+    fireEvent.keyDown(editor, { key: "Tab", isComposing: true });
+    expect(changes).toHaveLength(0);
+    fireEvent.keyDown(editor, { key: "Escape" });
+    expect(editor.getAttribute("data-placeholder")).not.toContain("Try again");
+    fireEvent.keyDown(editor, { key: "ArrowRight" });
+    expect(changes).toHaveLength(0);
+  });
+
   it("passes sendAt and plugin data to the chosen action", async () => {
     const { send, steer, submitted } = renderThreadComposerWithSubmitter({
       swapSubmitActions: false,

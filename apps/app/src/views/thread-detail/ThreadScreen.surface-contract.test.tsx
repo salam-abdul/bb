@@ -85,6 +85,7 @@ const TIMELINE: UseThreadTimelineControllerResult = {
   loadOlderTimelineRows: async () => {},
   releaseRowsAboveLatestWindow: () => {},
   modelFallback: null,
+  extensionStates: {},
   pendingTodos: null,
   providerCommands: null,
   sessionOptions: null,
