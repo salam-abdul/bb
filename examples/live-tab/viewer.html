@@ -1,0 +1,133 @@
+<!doctype html><meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Live tab demo</title>
+<style>
+  body {
+    margin: 0;
+    padding: 24px 16px;
+    background: #102330;
+    color: #f7fafc;
+    font: 16px system-ui;
+    max-width: 720px;
+    margin: auto;
+  }
+  header {
+    font-weight: 600;
+    margin: 12px 0 18px;
+  }
+  span {
+    float: right;
+    color: #a9dad0;
+    font-weight: 400;
+  }
+  canvas {
+    width: 100%;
+    border-radius: 12px;
+    touch-action: manipulation;
+    display: block;
+  }
+  button {
+    font: 600 16px system-ui;
+    color: #102330;
+    background: #b9efe0;
+    border: 0;
+    border-radius: 12px;
+    padding: 15px 18px;
+    width: 100%;
+    margin: 18px 0 0;
+  }
+  p {
+    color: #c2ced7;
+    line-height: 1.5;
+    font-size: 15px;
+  }
+</style>
+<header>Live tab <span>Connecting</span></header>
+<canvas width="720" height="480" aria-label="Live sample page"></canvas
+><button disabled>Take control</button>
+<p>
+  Check that the clock advances. Take control and tap Save changes inside the
+  preview.
+</p>
+<script>
+  const id = String(Math.floor(Math.random() * 1e15));
+  const canvas = document.querySelector("canvas"),
+    button = document.querySelector("button"),
+    label = document.querySelector("span");
+  let control = false,
+    frames = 0,
+    done = false,
+    queue = Promise.resolve();
+  function run(action) {
+    queue = queue.then(action).catch(() => {
+      setControl(false);
+      label.textContent = "Reconnecting";
+      button.disabled = true;
+    });
+  }
+  function setControl(next) {
+    control = next;
+    label.textContent = next ? "In control" : "View only";
+    button.textContent = next ? "Release control" : "Take control";
+    button.disabled = done;
+  }
+  const post = (path, headers = {}) =>
+    fetch(path, {
+      method: "POST",
+      headers: { "X-Demo": id, ...headers },
+      signal: AbortSignal.timeout(16000),
+    });
+  async function frame() {
+    if (!document.hidden) {
+      const res = await post("/frame");
+      if (!res.ok) {
+        if (res.status === 429) return;
+        throw Error();
+      }
+      const image = await createImageBitmap(await res.blob());
+      canvas
+        .getContext("2d")
+        .drawImage(image, 0, 0, canvas.width, canvas.height);
+      image.close();
+      canvas.dataset.frames = ++frames;
+      setControl(res.headers.get("X-Control") === "yes");
+    }
+  }
+  const loop = () =>
+    run(async () => {
+      try {
+        await frame();
+      } finally {
+        setTimeout(loop, 330);
+      }
+    });
+  loop();
+  button.onclick = () =>
+    run(async () => {
+      const res = await post(control ? "/release" : "/take");
+      if (res.ok) setControl(!control);
+      else label.textContent = "Control unavailable";
+    });
+  canvas.onpointerup = (e) => {
+    if (!control || done) return;
+    const r = canvas.getBoundingClientRect();
+    run(async () => {
+      const res = await post("/save", {
+        "X-Tap-X": (e.clientX - r.left) / r.width,
+        "X-Tap-Y": (e.clientY - r.top) / r.height,
+      });
+      if (res.ok) {
+        done = true;
+        setControl(false);
+        document.querySelector("p").textContent =
+          "Control released. The original tab should now show Saved once.";
+      }
+    });
+  };
+  document.onvisibilitychange = () => {
+    if (document.hidden && control) {
+      setControl(false);
+      run(() => post("/release"));
+    }
+  };
+</script>

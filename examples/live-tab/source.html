@@ -1,0 +1,60 @@
+<!doctype html><meta charset="utf-8" />
+<style>
+  body {
+    font: 24px system-ui;
+    margin: 0;
+    background: #edf3f3;
+    color: #112d39;
+    padding: 44px 50px;
+  }
+  header {
+    font-size: 21px;
+    letter-spacing: 1px;
+    color: #38606a;
+  }
+  time {
+    float: right;
+    font-variant-numeric: tabular-nums;
+  }
+  h1 {
+    font-size: 44px;
+    margin: 28px 0 20px;
+  }
+  main {
+    background: white;
+    border: 1px solid #c7d5db;
+    border-radius: 20px;
+    padding: 32px;
+  }
+  p {
+    margin: 0 0 26px;
+  }
+  button {
+    background: #076252;
+    color: white;
+    font: 600 28px system-ui;
+    border: 0;
+    border-radius: 12px;
+    padding: 21px 34px;
+  }
+</style>
+<header>LOCALHOST / SAMPLE APP <time></time></header>
+<h1>Preview settings</h1>
+<main>
+  <p>Changes pending in this tab</p>
+  <button>Save changes</button>
+</main>
+<script>
+  const clock = () =>
+    (document.querySelector("time").textContent = new Date()
+      .toTimeString()
+      .slice(0, 8));
+  clock();
+  setInterval(clock, 500);
+  document.querySelector("button").onclick = (e) => {
+    e.currentTarget.disabled = true;
+    e.currentTarget.textContent = "Saved once";
+    document.querySelector("p").textContent = "Saved in the original tab";
+    document.body.style.background = "#c6ebd8";
+  };
+</script>
