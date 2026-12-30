@@ -1607,7 +1607,17 @@ function PullDetailView({
     load();
   }, [load]);
 
-  if (error !== null) return <EmptyState message={error} />;
+  if (error !== null)
+    return (
+      <>
+        {onBack && (
+          <Button size="sm" variant="ghost" onClick={onBack}>
+            ← {backLabel}
+          </Button>
+        )}
+        <EmptyState message={error} />
+      </>
+    );
   if (pull === null) {
     return <DetailSkeleton />;
   }
@@ -1841,11 +1851,13 @@ function PullPicker({
   scope,
   projectRepos,
   onScopeChange,
+  onClear,
   onPick,
 }: {
   scope: string;
   projectRepos: string[];
   onScopeChange: (scope: string) => void;
+  onClear: (() => void) | null;
   onPick: (repo: string, number: number) => void;
 }) {
   const { items, error } = useItems("pr");
@@ -1855,8 +1867,13 @@ function PullPicker({
     <div className="flex flex-col">
       <div className="sticky -top-4 z-10 -mt-4 flex flex-col gap-3 bg-sidebar pt-4 pb-3">
         <p className="text-xs text-muted-foreground">
-          No pull request is linked to this thread yet — pick one:
+          Pick a pull request to link to this thread:
         </p>
+        {onClear && (
+          <Button size="sm" variant="outline" onClick={onClear}>
+            Unlink and use automatic discovery
+          </Button>
+        )}
         <PullScopeSelect
           status={status}
           scope={scope}
@@ -1925,6 +1942,12 @@ function PullPickerList({
 }
 
 function PullPanelTab({ threadId }: ThreadActionTabProps) {
+  return <ThreadPull key={threadId} threadId={threadId} />;
+}
+
+function ThreadPull({ threadId }: { threadId: string }) {
+  const [saving, setSaving] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
   const github = useService(GitHub);
   const [resolved, setResolved] = useState(false);
   const [projectRepos, setProjectRepos] = useState<string[] | null>(null);
@@ -1933,6 +1956,7 @@ function PullPanelTab({ threadId }: ThreadActionTabProps) {
     repo: string;
     number: number;
     environmentId: string | null;
+    manual?: true;
   } | null>(null);
 
   useEffect(() => {
@@ -1960,10 +1984,28 @@ function PullPanelTab({ threadId }: ThreadActionTabProps) {
     };
   }, [github, threadId]);
 
-  if (!resolved || (selected === null && projectRepos === null)) {
+  async function save(pull: { repo: string; number: number } | null) {
+    setSaving(true);
+    try {
+      await github.setThreadPull({ threadId, pull });
+      setSelected(pull ? { ...pull, environmentId: null, manual: true } : null);
+      setBrowsing(false);
+      if (pull === null)
+        setSelected((await github.pullForThread({ threadId })).pull);
+    } catch (error) {
+      toast.error(errorText(error));
+    } finally {
+      setSaving(false);
+    }
+  }
+  if (
+    saving ||
+    !resolved ||
+    ((browsing || selected === null) && projectRepos === null)
+  ) {
     return <DetailSkeleton />;
   }
-  if (selected === null) {
+  if (browsing || selected === null) {
     const repos = projectRepos ?? [];
     const scope = chosenScope ?? defaultPullScope(repos);
     return (
@@ -1971,9 +2013,8 @@ function PullPanelTab({ threadId }: ThreadActionTabProps) {
         scope={scope}
         projectRepos={repos}
         onScopeChange={setChosenScope}
-        onPick={(repo, number) =>
-          setSelected({ repo, number, environmentId: null })
-        }
+        onClear={selected?.manual ? () => void save(null) : null}
+        onPick={(repo, number) => void save({ repo, number })}
       />
     );
   }
@@ -1984,7 +2025,7 @@ function PullPanelTab({ threadId }: ThreadActionTabProps) {
       compact
       workspaceEnvironmentId={selected.environmentId}
       backLabel="All PRs"
-      onBack={() => setSelected(null)}
+      onBack={() => setBrowsing(true)}
     />
   );
 }

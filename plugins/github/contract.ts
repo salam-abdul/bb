@@ -213,6 +213,13 @@ export const GitHub = defineService("github", {
     output: z.object({ repos: z.array(repoNameSchema) }).strict(),
     alias: "threadRepos",
   }),
+  setThreadPull: method({
+    input: z
+      .object({ threadId: z.string().min(1), pull: itemInputSchema.nullable() })
+      .strict(),
+    output: okResultSchema,
+    alias: "setThreadPull",
+  }),
   pullForThread: method({
     input: z.object({ threadId: z.string().min(1) }).strict(),
     output: z
@@ -222,6 +229,7 @@ export const GitHub = defineService("github", {
             repo: repoNameSchema,
             number: itemNumberSchema,
             environmentId: z.string().nullable(),
+            manual: z.literal(true).optional(),
           })
           .strict()
           .nullable(),

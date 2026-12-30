@@ -18,15 +18,21 @@ bb plugin install github
   Deep-linkable via the URL hash: `#/issues/<owner>/<repo>/<number>`.
 - **GitHub PR thread tab**: shows the thread's pull request. With none
   linked, it lists open PRs from the thread project's repositories, with a
-  Repository picker for any other tracked repo or all of them.
+  Repository picker for any other tracked repo or all of them. Picking a PR
+  saves the choice for this thread, even when its branch has a different PR.
+  Use **All PRs** to choose another or unlink. Unlinking restores automatic
+  discovery and preserves links created by Review with agent. Reopen the
+  panel to see choices made through the CLI.
 - **Send agent / Review with agent**: spawns a BB worker thread on the issue
   (or a review thread on the PR) in the repo's BB project. The issue/PR then
   shows a ⚡ pill linking to the thread.
 - **Homepage section**: recent open issues with the same Send agent buttons.
 - **Mentions**: `@` or `#` in any composer completes GitHub issues and PRs; the
   selected item's title/body/state is attached as agent context at send time.
-- **`bb github` CLI**: `repos`, `issues [repo]`, `prs [repo]`, `sync` — also
-  discoverable by agents through the plugin-commands skill. Each command takes
+- **`bb github` CLI**: `repos`, `issues [repo]`, `prs [repo]`, `sync`, and
+  `link owner/repo#number [--thread id]` or `link --clear [--thread id]` for the
+  thread panel. Commands are discoverable by agents through the
+  plugin-commands skill. Each command takes
   `--json` (`{"ok":true,…}` on success, `{"ok":false,"error":{…}}` on failure)
   and `--help`, which prints its arguments and options and exits 0.
 

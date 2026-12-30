@@ -448,6 +448,66 @@ describe("github plugin RPC behavior", () => {
     expect(requestedKeys).toEqual([["env_absent", "env_made"], ["env_own"]]);
   });
 
+  it("remembers a thread pick ahead of branch discovery and replaces only that thread's link", async () => {
+    const { bb, harness } = createFakePluginHost({
+      pluginId: "github",
+      sdk: {
+        threads: {
+          get: async ({ threadId }: { threadId: string }) =>
+            makeThreadResponse({ id: threadId, environmentId: "env-main" }),
+        },
+      },
+    });
+    await startPlugin(plugin, {
+      bb,
+      services: [
+        fakeService(PullRequestStatus, {
+          pullRequests: () => ({
+            "env-main": { outcome: "available", pullRequest },
+          }),
+        }),
+      ],
+    });
+    for (const args of [
+      ["acme/repo#0"],
+      ["acme/repo#42", "--clear"],
+      ["invalid"],
+      [],
+    ]) {
+      await expect(
+        harness.runCli(["link", ...args, "--thread", "thr-a"]),
+      ).resolves.toMatchObject({ exitCode: 1 });
+    }
+    const pick = { repo: "acme/other", number: 8 };
+    for (const threadId of ["thr-a", "thr-b", "thr-a"]) {
+      await harness.callRpc("setThreadPull", { threadId, pull: pick });
+    }
+    const thread = { threadId: "thr-a" };
+    await expect(harness.callRpc("pullForThread", thread)).resolves.toEqual({
+      pull: { ...pick, environmentId: null, manual: true },
+    });
+    await expect(
+      harness.runCli(["link", "acme/widgets#15", "--thread", "thr-a"]),
+    ).resolves.toMatchObject({ exitCode: 0 });
+    await expect(harness.callRpc("listLinks")).resolves.toMatchObject({
+      links: {
+        "pr:acme/other#8": [{ threadId: "thr-b" }],
+        "pr:acme/widgets#15": [thread],
+      },
+    });
+    await expect(
+      harness.runCli(["link", "--clear", "--thread", "thr-a"]),
+    ).resolves.toMatchObject({ exitCode: 0 });
+    await expect(harness.callRpc("pullForThread", thread)).resolves.toEqual({
+      pull: { repo: "acme/widgets", number: 42, environmentId: "env-main" },
+    });
+    await expect(harness.callRpc("listLinks")).resolves.toEqual({
+      links: {
+        "pr:acme/other#8": [expect.objectContaining({ threadId: "thr-b" })],
+      },
+    });
+  });
+
   it("answers the page's remaining calls under their stable RPC names", async () => {
     const spawned: unknown[] = [];
     const { bb, harness } = createFakePluginHost({

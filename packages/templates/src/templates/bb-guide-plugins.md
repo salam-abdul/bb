@@ -158,6 +158,11 @@ collision, and `bb plugin list` then shows the `bb plugin run <id>` form.
 Inside agent threads the generated `plugin-commands` skill lists every
 available plugin command. Most plugin commands accept `--json` and `--help`.
 
+With the GitHub plugin, `bb github link owner/repo#number --thread <id>`
+saves the PR shown in that thread’s GitHub panel. Use
+`bb github link --clear --thread <id>` to restore automatic discovery.
+Omit `--thread` in the target thread. The checkout and branch stay unchanged.
+
 Bundled plugins
 
 Each bundled plugin documents its commands and behavior in its own skill.

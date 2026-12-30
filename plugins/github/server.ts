@@ -516,6 +516,9 @@ async function githubPlugin(
      )`,
     `ALTER TABLE items ADD COLUMN assignees TEXT NOT NULL DEFAULT '[]'`,
     `CREATE INDEX items_kind_state_updated_number ON items (kind, state, updated_at, number)`,
+    `CREATE TABLE thread_pull_choices (
+      thread_id TEXT PRIMARY KEY, repo TEXT NOT NULL, number INTEGER NOT NULL, created_at TEXT NOT NULL
+    )`,
   ]);
 
   function parseStringArray(raw: unknown): string[] {
@@ -751,7 +754,47 @@ async function githubPlugin(
     void provided.emit("linksChanged", { key });
   }
 
-  async function listAllLinks(): Promise<Record<string, ThreadLink[]>> {
+  const selectedPull = db.prepare(
+    "SELECT repo, number FROM thread_pull_choices WHERE thread_id = ?",
+  );
+  const pullChoice = threadLinkSchema.pick({ repo: true, number: true });
+
+  async function setThreadPull({
+    threadId,
+    pull,
+  }: {
+    threadId: string;
+    pull: z.infer<typeof pullChoice> | null;
+  }): Promise<{ ok: true }> {
+    await ctx.threads.get(threadId);
+    const old = selectedPull.get(threadId);
+    const previous = old === undefined ? null : pullChoice.parse(old);
+    if (previous?.repo === pull?.repo && previous?.number === pull?.number)
+      return { ok: true };
+    if (pull === null) {
+      db.prepare("DELETE FROM thread_pull_choices WHERE thread_id = ?").run(
+        threadId,
+      );
+    } else {
+      db.prepare(`INSERT INTO thread_pull_choices (thread_id, repo, number, created_at) VALUES (?, ?, ?, ?)
+        ON CONFLICT(thread_id) DO UPDATE SET repo=excluded.repo, number=excluded.number, created_at=excluded.created_at`).run(
+        threadId,
+        pull.repo,
+        pull.number,
+        new Date().toISOString(),
+      );
+    }
+    provided.refresh("listLinks");
+    for (const item of [previous, pull]) {
+      if (item)
+        void provided.emit("linksChanged", {
+          key: linkKey("pr", item.repo, item.number),
+        });
+    }
+    return { ok: true };
+  }
+
+  async function listSpawnedLinks(): Promise<Record<string, ThreadLink[]>> {
     const keys = await ctx.storage.kv.list("link:");
     const result: Record<string, ThreadLink[]> = {};
     for (const key of keys) {
@@ -759,6 +802,22 @@ async function githubPlugin(
       if (links !== undefined && links.length > 0) {
         result[key.slice("link:".length)] = links;
       }
+    }
+    return result;
+  }
+
+  async function listAllLinks(): Promise<Record<string, ThreadLink[]>> {
+    const result = await listSpawnedLinks();
+    for (const row of db
+      .prepare(
+        "SELECT 'pr' AS kind, repo, number, thread_id AS threadId, created_at AS createdAt FROM thread_pull_choices",
+      )
+      .all()) {
+      const link = threadLinkSchema.parse(row);
+      const key = `pr:${link.repo}#${link.number}`;
+      const links = (result[key] ??= []);
+      if (!links.some((existing) => existing.threadId === link.threadId))
+        links.push(link);
     }
     return result;
   }
@@ -1263,7 +1322,17 @@ async function githubPlugin(
       return { repos: projectRepos.get(thread.projectId) ?? [] };
     },
 
+    setThreadPull,
     async pullForThread({ threadId }) {
+      const chosen = selectedPull.get(threadId);
+      if (chosen !== undefined)
+        return {
+          pull: {
+            ...pullChoice.parse(chosen),
+            environmentId: null,
+            manual: true as const,
+          },
+        };
       let environmentId: string | null = null;
       try {
         const thread = await ctx.threads.get(threadId);
@@ -1294,7 +1363,7 @@ async function githubPlugin(
           }
         }
       } catch {}
-      const links = await listAllLinks();
+      const links = await listSpawnedLinks();
       for (const [key, threadLinks] of Object.entries(links)) {
         const match = key.match(/^pr:([\w.-]+\/[\w.-]+)#(\d+)$/);
         if (match === null) continue;
@@ -1586,6 +1655,49 @@ async function githubPlugin(
         }),
         issues: listCachedItemsCommand("issue"),
         prs: listCachedItemsCommand("pr"),
+        link: cliCommand({
+          summary:
+            "Choose a thread's pull request or restore automatic discovery",
+          positionals: [{ name: "pull", description: "owner/repo#number" }],
+          options: {
+            thread: {
+              type: "string",
+              description: "Thread ID (defaults to the invoking thread)",
+            },
+            clear: { type: "boolean", description: "Clear the manual choice" },
+            json: { type: "boolean", description: "Print JSON" },
+          },
+          async run(input, caller) {
+            const threadId = input.options.thread ?? caller.threadId;
+            if (!threadId)
+              throw new CliError("Specify --thread outside a thread.", {
+                code: "missing_required",
+              });
+            const value = input.positionals.pull;
+            const match = value?.match(/^([\w.-]+\/[\w.-]+)#([1-9]\d*)$/);
+            if (
+              input.options.clear
+                ? value !== undefined
+                : !match || !Number.isSafeInteger(Number(match[2]))
+            ) {
+              throw new CliError("Specify owner/repo#number or --clear.", {
+                code: "invalid_pull",
+              });
+            }
+            const pull = match
+              ? { repo: match[1], number: Number(match[2]) }
+              : null;
+            await setThreadPull({ threadId, pull });
+            return {
+              exitCode: 0,
+              stdout: input.options.json
+                ? JSON.stringify({ ok: true, threadId, pull })
+                : pull
+                  ? `Linked ${threadId} to ${value}.`
+                  : `Restored automatic PR discovery for ${threadId}.`,
+            };
+          },
+        }),
         sync: cliCommand({
           summary: "Refresh the cache from GitHub now",
           options: {
