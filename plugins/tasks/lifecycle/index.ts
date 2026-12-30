@@ -75,7 +75,7 @@ async function liveStatusAfterCancelledMessage(
 
 function trackedThreads(store: TasksApiStore): TaskThread[] {
   const tracked: TaskThread[] = [];
-  for (const task of store.tasks.listTasks()) {
+  for (const task of store.tasks.listTasks({ archive: "all" })) {
     for (const thread of store.tasks.listTaskThreads(task.id)) {
       tracked.push(thread);
     }

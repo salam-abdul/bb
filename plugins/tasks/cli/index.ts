@@ -670,6 +670,36 @@ export function registerTasksCli(
   status: PluginStatus,
 ): void {
   const domain = registerHandlers(services, store);
+  const archiveCommand = (archived: boolean) =>
+    cliCommand({
+      summary: archived
+        ? "Archive a task without changing its status"
+        : "Restore a task from the archive",
+      positionals: [KEY_POSITIONAL],
+      options: { json: JSON_OPTION },
+      run(input, ctx) {
+        return guard(async () => {
+          const task = await resolveTask(
+            domain,
+            input.positionals["key-or-id"],
+          );
+          const updated = unwrapTask(
+            rpc.updateTask.output.parse(
+              domain.updateTask(
+                rpc.updateTask.input.parse({
+                  taskId: task.id,
+                  archived,
+                  authorName: taskAuthor(ctx),
+                }),
+              ),
+            ),
+          );
+          return input.options.json
+            ? JSON.stringify({ task: updated })
+            : `${archived ? "Archived" : "Restored"} ${updated.key}  ${updated.title}`;
+        });
+      },
+    });
   const delegation = delegationHandlers(services, store);
   services.cli.register(
     defineCli({
@@ -1348,6 +1378,10 @@ export function registerTasksCli(
               description:
                 "Keep only tasks carrying these label names; repeat or comma-separate",
             },
+            archived: {
+              type: "boolean",
+              description: "List only archived tasks",
+            },
             active: {
               type: "boolean",
               description: "Keep only tasks with a live agent thread",
@@ -1422,6 +1456,7 @@ export function registerTasksCli(
                         : undefined,
                     labelIds: labelIds.length > 0 ? labelIds : undefined,
                     activeOnly: input.options.active,
+                    archive: input.options.archived ? "archived" : undefined,
                     search: input.options.search,
                     sort: input.options.sort,
                     limit,
@@ -1558,6 +1593,7 @@ export function registerTasksCli(
                   ["Priority", task.priority],
                   ["Due", task.dueDate ?? "-"],
                   ["Parent", task.parentTaskId ?? "-"],
+                  ["Archived", task.archivedAt ?? "-"],
                   [
                     "Labels",
                     labels.map((label) => label.name).join(", ") || "-",
@@ -1790,6 +1826,8 @@ export function registerTasksCli(
           },
         }),
 
+        archive: archiveCommand(true),
+        unarchive: archiveCommand(false),
         move: cliCommand({
           summary: "Move a task and its sub-tasks to another project",
           description:

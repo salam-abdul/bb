@@ -36,6 +36,7 @@ export interface Project {
 }
 
 export interface Task {
+  archivedAt?: string;
   id: string;
   projectId: string;
   number: number;
@@ -163,6 +164,7 @@ export interface CreateTaskInput {
 }
 
 export interface UpdateTaskInput {
+  archived?: boolean;
   title?: string;
   description?: string;
   status?: TaskStatus;
@@ -177,6 +179,7 @@ export interface MoveTaskToProjectResult {
 }
 
 export interface ListTasksFilters {
+  archive?: "archived" | "all";
   projectId?: string;
   statuses?: readonly TaskStatus[];
   priorities?: readonly TaskPriority[];

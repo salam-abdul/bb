@@ -54,6 +54,7 @@ export const taskSchema = z
     priority: taskPrioritySchema,
     dueDate: dueDateSchema.nullable(),
     parentTaskId: idSchema.nullable(),
+    archivedAt: z.string().optional(),
     position: z.number(),
     createdAt: z.string(),
     updatedAt: z.string(),
@@ -71,6 +72,7 @@ const taskLabelsSchema = z
 
 export const taskChangeFields = z
   .object({
+    archived: z.boolean().optional(),
     title: nonBlankStringSchema.optional(),
     description: z.string().optional(),
     status: taskStatusSchema.optional(),
@@ -105,6 +107,7 @@ export const taskFilterSchema = z
     priorities: z.array(taskPrioritySchema).optional(),
     labelIds: z.array(idSchema).optional(),
     activeOnly: z.boolean().default(false),
+    archive: z.enum(["archived", "all"]).optional(),
     parentTaskId: idSchema.nullable().optional(),
     search: z.string().optional(),
     sort: taskSortSchema.default("manual"),

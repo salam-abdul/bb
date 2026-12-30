@@ -89,6 +89,39 @@ function stdout(result: {
 }
 
 describe("bb tasks CLI", () => {
+  it("archives, filters, and restores without changing task identity or workflow status", async () => {
+    const { bb, harness } = createFakePluginHost({ pluginId: "tasks" });
+    await startPlugin(plugin, { bb });
+    const run = async (...args: string[]) =>
+      JSON.parse(stdout(await harness.runCli([...args, "--json"])));
+    try {
+      await run("project", "create", "--name", "Sample", "--prefix", "ARC");
+      const { task } = await run(
+        "create",
+        "--project",
+        "ARC",
+        "--title",
+        "Prepare release",
+      );
+      await run("update", task.key, "--status", "done");
+      const archived = await run("archive", task.key);
+      expect(archived.task.archivedAt).toBeTruthy();
+      const list = ["list", "--project", "ARC"];
+      expect((await run(...list)).tasks).toEqual([]);
+      expect((await run(...list, "--archived")).tasks).toMatchObject([
+        { key: task.key, status: "done" },
+      ]);
+      expect((await run("show", task.key)).task.id).toBe(task.id);
+      await run("unarchive", task.key);
+      expect((await run(...list)).tasks).toMatchObject([
+        { id: task.id, status: "done" },
+      ]);
+      expect((await run(...list, "--archived")).tasks).toEqual([]);
+    } finally {
+      await harness.dispose();
+    }
+  });
+
   it("lists seed-demo in help while retaining the explicit confirmation guard", async () => {
     const { bb, harness } = createFakePluginHost({ pluginId: "tasks" });
     await startPlugin(plugin, { bb });

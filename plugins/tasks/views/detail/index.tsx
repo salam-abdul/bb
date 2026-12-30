@@ -34,6 +34,7 @@ import {
 import { ThreadsSection } from "./threads.js";
 import { DetailToasts, useDetailToasts } from "./toast.js";
 import { DelayedLoading } from "@/components/ui/delayed-loading";
+import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isNonImeKey } from "@/lib/ime-keyboard";
@@ -270,7 +271,11 @@ function TaskDetail({ task }: { task: Task }) {
   }, [refreshPullRequests]);
 
   const updateTask = async (
-    input: TaskPropertyUpdate & { title?: string; description?: string },
+    input: TaskPropertyUpdate & {
+      title?: string;
+      description?: string;
+      archived?: boolean;
+    },
   ) => {
     try {
       const result = await api.updateTask({
@@ -366,7 +371,9 @@ function TaskDetail({ task }: { task: Task }) {
                     navigation.go({ kind: "task", taskKey: parentTask.key })
                   }
                 >
-                  Sub-task of
+                  {parentTask.archivedAt
+                    ? "Hidden by archived parent"
+                    : "Sub-task of"}
                   <StatusIcon status={parentTask.status} className="size-3" />
                   <span className="font-medium text-foreground">
                     {parentTask.key}
@@ -386,6 +393,21 @@ function TaskDetail({ task }: { task: Task }) {
             </div>
           ) : null}
 
+          <div className="mb-2 flex items-center justify-end gap-2">
+            {task.archivedAt && (
+              <span className="text-xs text-muted-foreground">Archived</span>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                saverRef.current?.flush(task.id);
+                void updateTask({ archived: !task.archivedAt });
+              }}
+            >
+              {task.archivedAt ? "Restore task" : "Archive task"}
+            </Button>
+          </div>
           <EditableTitle
             task={task}
             onSave={(title) => void updateTask({ title })}

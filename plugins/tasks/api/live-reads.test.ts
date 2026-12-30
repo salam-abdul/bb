@@ -362,5 +362,25 @@ describe("listAllTasks and listTaskCardMeta", () => {
         activeThreads: [expect.objectContaining({ liveStatus: "working" })],
       }),
     ]);
+    for (const id of [task.id, subtask.id])
+      store.tasks.updateTask(id, { archived: true });
+    const archive = rpc.listTaskCardMeta.output.parse(
+      await harness.callRpc("listTaskCardMeta", { projectId: project.id }),
+    );
+    expect(archive.cards).toHaveLength(2);
+    expect(archive.cards).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          taskId: task.id,
+          attachmentCount: 2,
+          activeThreads: [expect.objectContaining({ liveStatus: "working" })],
+        }),
+        expect.objectContaining({
+          taskId: subtask.id,
+          attachmentCount: 1,
+          activeThreads: [expect.objectContaining({ liveStatus: "working" })],
+        }),
+      ]),
+    );
   });
 });

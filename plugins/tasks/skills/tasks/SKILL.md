@@ -7,6 +7,15 @@ description: "Reads, creates, and updates records in bb Tasks. Use when a prompt
 
 Keep the task's record useful, and report the outcome where the work is tracked.
 
+## Archive and restore
+
+`bb tasks archive ABC-12` hides a task without changing its status or stopping
+agents. Browse with `bb tasks list --archived` and restore with
+`bb tasks unarchive ABC-12`. A hidden parent keeps its subtasks in its detail
+view. They return with the parent unless archived separately. Direct keys still
+work. The SDK accepts `archived` on `updateTask` and `archive: "archived"` or `archive: "all"` on
+`listTasks` and `listAllTasks`.
+
 ## Work a task
 
 1. **Read it before acting**: `bb tasks show ABC-12`. It has the description,

@@ -57,7 +57,8 @@ export const Tasks = defineService(
     }),
     list: state({
       access: "everyone",
-      description: "Every task that matches the filters.",
+      description:
+        "List visible tasks. Set archive to archived for archived tasks or all to include both.",
       input: taskFilterSchema,
       output: z.array(taskSchema),
       tags: ({ input }) => taskListTags(input),
@@ -76,7 +77,7 @@ export const Tasks = defineService(
     update: method({
       access: "everyone",
       description:
-        "Change a task. Its activity names the plugin that made the change.",
+        "Change a task. Set archived to true to archive or false to restore. Its activity names the plugin that made the change.",
       id: idSchema,
       input: taskChangesSchema,
       output: taskSchema,

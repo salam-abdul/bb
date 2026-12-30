@@ -132,6 +132,7 @@ function LabelsSection() {
     run(async () => {
       const { tasks } = await api.listAllTasks({
         labelIds: [label.id],
+        archive: "all",
       });
       setConfirmDelete({ label, usedBy: tasks.length });
     });

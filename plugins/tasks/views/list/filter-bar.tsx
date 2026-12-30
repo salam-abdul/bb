@@ -162,6 +162,8 @@ function SearchInput({
 }
 
 export function ListFilterBar({
+  archivedOnly,
+  onToggleArchive,
   filters,
   onChange,
   search,
@@ -179,6 +181,8 @@ export function ListFilterBar({
   onSortChange: (sort: TaskSort) => void;
   labelOptions: readonly LabelFilterOption[];
   taskCount: number | undefined;
+  archivedOnly: boolean;
+  onToggleArchive: (() => void) | null;
 }) {
   const keepOpen = (event: Event) => event.preventDefault();
   const showLabelChip =
@@ -187,6 +191,16 @@ export function ListFilterBar({
     <div className="flex shrink-0 items-center gap-1.5 border-b border-border-hairline px-3.5 py-1.5">
       <SearchInput value={search} onChange={onSearchChange} />
       <div className="flex min-w-32 flex-1 items-center gap-1.5 overflow-x-auto">
+        {onToggleArchive && (
+          <button
+            type="button"
+            className={chipTriggerClass(archivedOnly)}
+            aria-pressed={archivedOnly}
+            onClick={onToggleArchive}
+          >
+            Archived
+          </button>
+        )}
         <FilterChip
           icon="Circle"
           label="Status"

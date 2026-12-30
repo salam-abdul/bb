@@ -52,6 +52,54 @@ function cursorForEmptyArrayFilter(
 }
 
 describe("tasks storage", () => {
+  it("preserves archived records across reloads and scopes cursors to one list", async () => {
+    const { db, harness, store } = setup();
+    try {
+      const { id: projectId } = createProject(store, "ARC");
+      const root = store.createTask({ projectId, title: "First" });
+      const child = store.createTask({
+        projectId,
+        title: "Child",
+        parentTaskId: root.id,
+      });
+      const other = store.createTask({ projectId, title: "Visible" });
+      const page = store.listTasksPage({ projectId, limit: 1 });
+      expect(page.nextCursor).toBeTruthy();
+      expect(() =>
+        store.listTasksPage({
+          projectId,
+          archive: "archived",
+          cursor: page.nextCursor!,
+        }),
+      ).toThrow(TasksPageCursorError);
+      const archived = store.updateTask(root.id, { archived: true });
+      expect(archived.archivedAt).toBeTruthy();
+      expect(store.updateTask(root.id, { archived: true }).archivedAt).toBe(
+        archived.archivedAt,
+      );
+      const next = createTasksStore(db);
+      expect(next.listTasks({ projectId })).toEqual([other]);
+      expect(next.listTasks({ parentTaskId: root.id })).toEqual([child]);
+      expect(next.listTasks({ archive: "archived" })).toEqual([
+        expect.objectContaining({ id: root.id, status: root.status }),
+      ]);
+      expect(next.getTaskByKey(root.key)?.archivedAt).toBe(archived.archivedAt);
+      next.updateTask(child.id, { archived: true });
+      next.updateTask(root.id, { archived: false });
+      expect(next.listTasks({ projectId }).map((t) => t.id)).toEqual([
+        root.id,
+        other.id,
+      ]);
+      expect(next.listTasks({ archive: "archived" }).map((t) => t.id)).toEqual([
+        child.id,
+      ]);
+      next.updateTask(child.id, { archived: false });
+      expect(next.getTask(child.id)?.parentTaskId).toBe(root.id);
+      expect(next.listTasks({ projectId })).toHaveLength(3);
+    } finally {
+      await harness.dispose();
+    }
+  });
   it("initializes its versioned schema idempotently", async () => {
     const { db, harness } = setup();
     try {
@@ -62,7 +110,7 @@ describe("tasks storage", () => {
             "SELECT COUNT(*) AS count FROM schema_version",
           )
           .get()?.count,
-      ).toBe(8);
+      ).toBe(9);
     } finally {
       await harness.dispose();
     }

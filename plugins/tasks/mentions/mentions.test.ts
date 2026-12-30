@@ -19,6 +19,58 @@ async function setup() {
 }
 
 describe("@task mention provider", () => {
+  it("hides archived families from search and counts without making their project deletable", async () => {
+    const { harness, provider, store } = await setup();
+    try {
+      const { id: projectId } = store.tasks.createProject({
+        name: "Release",
+        prefix: "REL",
+        color: "blue",
+      });
+      const root = store.tasks.createTask({ projectId, title: "Release" });
+      store.tasks.createTask({
+        projectId,
+        parentTaskId: root.id,
+        title: "Release notes",
+      });
+      const search = () =>
+        provider.search({
+          trigger: "@",
+          query: "Release",
+          projectId: null,
+          threadId: null,
+          experimental_signal: searchSignal,
+        });
+      expect(await search()).toHaveLength(2);
+      expect(store.openTaskCount()).toBe(2);
+      await harness.callRpc("updateTask", {
+        taskId: root.id,
+        archived: true,
+        authorName: "Sam",
+      });
+      expect(await search()).toEqual([]);
+      expect(store.openTaskCount()).toBe(0);
+      expect(store.sidebarSummary()).toMatchObject([{ taskCount: 0 }]);
+      expect(store.tasks.listTasks({ archive: "all" })).toHaveLength(2);
+      await expect(
+        harness.callRpc("deleteProject", { projectId }),
+      ).resolves.toMatchObject({
+        ok: false,
+        error: { code: "project_not_empty" },
+      });
+      await harness.callRpc("updateTask", {
+        taskId: root.id,
+        archived: false,
+        authorName: "Sam",
+      });
+      expect(await search()).toHaveLength(2);
+      expect(store.openTaskCount()).toBe(2);
+      expect(store.sidebarSummary()).toMatchObject([{ taskCount: 1 }]);
+    } finally {
+      await harness.dispose();
+    }
+  });
+
   it("searches partial keys and title words, ranks the composer's linked project first, and caps results", async () => {
     const { bb, harness, provider, store } = await setup();
     try {

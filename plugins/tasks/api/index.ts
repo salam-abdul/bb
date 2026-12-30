@@ -140,8 +140,9 @@ export function createStore(database: PluginDatabase): TasksApiStore {
           .prepare<[], CountRow>(
             `
               SELECT COUNT(*) AS count
-              FROM tasks
-              WHERE status NOT IN ('done', 'canceled')
+              FROM tasks t
+              WHERE status NOT IN ('done', 'canceled') AND t.archived_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM tasks parent WHERE parent.id = t.parent_task_id AND parent.archived_at IS NOT NULL)
             `,
           )
           .get()?.count ?? 0
@@ -160,7 +161,7 @@ export function createStore(database: PluginDatabase): TasksApiStore {
             FROM projects p
             LEFT JOIN tasks t
               ON t.project_id = p.id
-              AND t.parent_task_id IS NULL
+              AND t.parent_task_id IS NULL AND t.archived_at IS NULL
             LEFT JOIN task_threads tt ON tt.task_id = t.id
             GROUP BY p.id
             ORDER BY p.name COLLATE NOCASE, p.id
@@ -756,6 +757,7 @@ export function registerHandlers(
             .listTaskLabels(current.id)
             .map((link) => link.labelId);
           const updated = store.tasks.updateTask(current.id, {
+            archived: input.archived,
             title: input.title,
             description: input.description,
             status: input.status,
@@ -768,6 +770,11 @@ export function registerHandlers(
           }
 
           const bodies: string[] = [];
+          if (updated.archivedAt !== current.archivedAt) {
+            bodies.push(
+              `${updated.archivedAt ? "Archived" : "Restored"} by ${input.authorName}`,
+            );
+          }
           if (updated.status !== current.status) {
             bodies.push(
               `Status changed to ${displayName(updated.status)} by ${input.authorName}`,
@@ -798,7 +805,8 @@ export function registerHandlers(
         services.changed(
           [result.task],
           [
-            ...(result.task.parentTaskId === current.parentTaskId
+            ...(result.task.parentTaskId === current.parentTaskId &&
+            result.task.archivedAt === current.archivedAt
               ? []
               : [TASK_META_TAG]),
             ...(result.systemCommentsWritten > 0
@@ -833,6 +841,7 @@ export function registerHandlers(
         priorities: input.priorities,
         labelIds: input.labelIds,
         activeOnly: input.activeOnly,
+        archive: input.archive,
         parentTaskId: input.parentTaskId,
         search: input.search,
         sort: input.sort,
@@ -854,6 +863,7 @@ export function registerHandlers(
             priorities: input.priorities,
             labelIds: input.labelIds,
             activeOnly: input.activeOnly,
+            archive: input.archive,
             parentTaskId: input.parentTaskId,
             search: input.search,
             sort: input.sort,

@@ -56,8 +56,15 @@ function mergeById(...lists: readonly (readonly Task[] | undefined)[]) {
   return [...byId.values()];
 }
 
-export function useListTasks(projectId: string | null, activeOnly: boolean) {
-  const scope = projectId === null ? {} : { projectId };
+export function useListTasks(
+  projectId: string | null,
+  activeOnly: boolean,
+  archivedOnly = false,
+) {
+  const scope = {
+    ...(projectId === null ? {} : { projectId }),
+    ...(archivedOnly ? { archive: "archived" as const } : {}),
+  };
   const openInput = { ...scope, statuses: [...OPEN_TASK_STATUSES] };
   const closedInput = { ...scope, statuses: [...CLOSED_TASK_STATUSES] };
   const open = useTasksQuery((api) => api.listAllTasks(openInput), selectTasks);

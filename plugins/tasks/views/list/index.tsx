@@ -152,14 +152,19 @@ export function ListView({ projectId, activeOnly = false }: ListViewProps) {
     return selectedLabelIds(labelOptions, filters.labelNames);
   }, [filters.labelNames, labelOptions, labels.data]);
 
-  const tasksQuery = useListTasks(projectId, activeOnly);
+  const [archive, setArchive] = useState(false);
+  const archivedOnly = archive && !activeOnly;
+  const tasksQuery = useListTasks(projectId, activeOnly, archivedOnly);
   const topLevelTasks = useMemo(
-    () => tasksQuery.data?.filter((task) => task.parentTaskId === null),
-    [tasksQuery.data],
+    () =>
+      archivedOnly
+        ? tasksQuery.data
+        : tasksQuery.data?.filter((task) => task.parentTaskId === null),
+    [tasksQuery.data, archivedOnly],
   );
   const allChildrenByParent = useMemo(
-    () => childrenByParent(tasksQuery.data ?? []),
-    [tasksQuery.data],
+    () => childrenByParent(archivedOnly ? [] : (tasksQuery.data ?? [])),
+    [tasksQuery.data, archivedOnly],
   );
   const meta = useTaskListMeta(projectId);
   const taskEdit = useListTaskEdit(tasksQuery.reads);
@@ -269,13 +274,15 @@ export function ListView({ projectId, activeOnly = false }: ListViewProps) {
   const filtered = hasActiveFilters(filters) || search.trim() !== "";
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const scopeKey = listScrollScopeKey({
-    projectId,
-    activeOnly,
-    filters,
-    search,
-    sort,
-  });
+  const scopeKey =
+    (archivedOnly ? "archive:" : "") +
+    listScrollScopeKey({
+      projectId,
+      activeOnly,
+      filters,
+      search,
+      sort,
+    });
   const settledScope = useRef(scopeKey);
   const scopeChanged = settledScope.current !== scopeKey;
   useEffect(() => {
@@ -326,6 +333,14 @@ export function ListView({ projectId, activeOnly = false }: ListViewProps) {
               Clear filters
             </Button>
           }
+        />
+      );
+    } else if (archivedOnly) {
+      body = (
+        <EmptyState
+          icon="ListTodo"
+          title="No archived tasks"
+          description="Archived tasks will appear here."
         />
       );
     } else if (activeOnly) {
@@ -427,6 +442,8 @@ export function ListView({ projectId, activeOnly = false }: ListViewProps) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <ListFilterBar
+        archivedOnly={archivedOnly}
+        onToggleArchive={activeOnly ? null : () => setArchive(!archivedOnly)}
         filters={filters}
         onChange={setFilters}
         search={search}

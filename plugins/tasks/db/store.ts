@@ -74,6 +74,7 @@ interface ProjectRow {
 }
 
 interface TaskRow {
+  archived_at: string | null;
   id: string;
   project_id: string;
   number: number;
@@ -212,6 +213,7 @@ function taskQueryFingerprint(
     priorities: normalizedFilterValues(filters.priorities),
     labelIds: normalizedFilterValues(filters.labelIds),
     activeOnly: filters.activeOnly === true,
+    ...(filters.archive ? { archive: filters.archive } : {}),
     parentTaskId:
       filters.parentTaskId === undefined
         ? { specified: false, value: null }
@@ -363,6 +365,7 @@ function taskFromRow(row: TaskRow): Task {
     priority: row.priority,
     dueDate: row.due_date,
     parentTaskId: row.parent_task_id,
+    ...(row.archived_at == null ? {} : { archivedAt: row.archived_at }),
     position: row.position,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -850,6 +853,17 @@ export function createTasksStore(db: PluginDatabase) {
 
   function listTasksPage(filters: ListTasksFilters = {}): ListTasksPage {
     const clauses: string[] = [];
+    if (filters.archive !== "all")
+      clauses.push(
+        filters.archive === "archived"
+          ? "t.archived_at IS NOT NULL"
+          : "t.archived_at IS NULL",
+      );
+    if (!filters.archive && filters.parentTaskId === undefined) {
+      clauses.push(
+        "NOT EXISTS (SELECT 1 FROM tasks parent WHERE parent.id = t.parent_task_id AND parent.archived_at IS NOT NULL)",
+      );
+    }
     const parameters: Record<string, SqlParameter> = {};
 
     if (filters.projectId !== undefined) {
@@ -1090,6 +1104,11 @@ export function createTasksStore(db: PluginDatabase) {
   const updateTaskTransaction = db.transaction(
     (id: string, input: UpdateTaskInput): Task => {
       const current = requireTask(id);
+      const timestamp = nowIso();
+      const archivedAt =
+        input.archived === false
+          ? null
+          : (current.archivedAt ?? (input.archived ? timestamp : null));
       const status = input.status ?? current.status;
       const parentTaskId =
         input.parentTaskId === undefined
@@ -1119,6 +1138,7 @@ export function createTasksStore(db: PluginDatabase) {
           string | null,
           string | null,
           number,
+          string | null,
           string,
           string,
         ]
@@ -1126,7 +1146,7 @@ export function createTasksStore(db: PluginDatabase) {
         `
         UPDATE tasks SET
           title = ?, description = ?, status = ?, priority = ?, due_date = ?,
-          parent_task_id = ?, position = ?, updated_at = ?
+          parent_task_id = ?, position = ?, archived_at = ?, updated_at = ?
         WHERE id = ?
       `,
       ).run(
@@ -1141,7 +1161,8 @@ export function createTasksStore(db: PluginDatabase) {
           : validateDueDate(input.dueDate),
         parentTaskId,
         position,
-        nowIso(),
+        archivedAt,
+        timestamp,
         id,
       );
       return requireTask(id);
@@ -1767,7 +1788,7 @@ export function createTasksStore(db: PluginDatabase) {
         SELECT a.task_id AS task_id, COUNT(*) AS count
         FROM attachments a
         JOIN tasks t ON t.id = a.task_id
-        WHERE t.parent_task_id IS NULL ${projectClause}
+        WHERE (t.parent_task_id IS NULL OR t.archived_at IS NOT NULL) ${projectClause}
         GROUP BY a.task_id
       `,
       )
@@ -1778,7 +1799,7 @@ export function createTasksStore(db: PluginDatabase) {
         `
         SELECT tt.* FROM task_threads tt
         JOIN tasks t ON t.id = tt.task_id
-        WHERE t.parent_task_id IS NULL
+        WHERE (t.parent_task_id IS NULL OR t.archived_at IS NOT NULL)
           AND tt.live_status IN ('starting', 'working')
           ${projectClause}
         ORDER BY tt.task_id, tt.attached_at DESC, tt.id DESC
